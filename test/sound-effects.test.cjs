@@ -117,7 +117,7 @@ function harness(options = {}) {
   if (!settings.unsupported) {
     windowObject[settings.webkit ? "webkitAudioContext" : "AudioContext"] = AudioContext;
   }
-  const sound = loadModule().createSoundEffects({ storage, windowObject, documentObject });
+  const sound = loadModule().createSoundEffects({ storage, windowObject, documentObject, onFanfareInterrupted:settings.onFanfareInterrupted });
   return { sound, contexts, storage, documentObject, windowObject, settings };
 }
 
@@ -315,6 +315,20 @@ test("the final placement rings out before a rising fanfare resolves on a chord"
   assert.ok(melody.every((pitch, index) => index === 0 || pitch > melody[index - 1]));
   assert.equal(fanfare.at(-1).starts[0], fanfare.at(-2).starts[0]);
   assert.ok(soundEnd(context) - 10 < 1);
+});
+
+test("only an unfinished fanfare is marked for replay when the device silences it", () => {
+  let interruptions = 0;
+  const {sound, contexts, windowObject} = harness({onFanfareInterrupted:()=>interruptions++});
+  sound.unlock();
+  sound.play("complete");
+  windowObject.emit("pagehide");
+  windowObject.emit("pagehide");
+  assert.equal(interruptions, 1);
+  sound.play("complete");
+  contexts[0].currentTime = soundEnd(contexts[0]) + 0.1;
+  windowObject.emit("pagehide");
+  assert.equal(interruptions, 1);
 });
 
 test("result has a separate festive phrase and can be explicitly played again", () => {

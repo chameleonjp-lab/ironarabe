@@ -442,6 +442,7 @@
   <header>
     <h2 id="completionTitle" tabindex="-1" autofocus data-i18n="完成！">完成！</h2>
     <p id="completionStage"></p>
+    <p id="completionSaveWarning" role="status" hidden data-i18n="記録を保存できません。再読み込みする前にスコアを確認してください。">記録を保存できません。再読み込みする前にスコアを確認してください。</p>
   </header>
   <div class="artwork-space"><div class="completion-artwork" id="completionArtwork" aria-hidden="true"></div></div>
   <div class="completion-actions">
@@ -465,7 +466,7 @@
 (function () {
   const i18n=IronarabeI18n.createI18n();
   const {t,formatNumber,setMessage}=i18n;
-  const sound=IronarabeSound.createSoundEffects({onRunning:scheduleArtworkTile});
+  const sound=IronarabeSound.createSoundEffects({onRunning:scheduleArtworkTile,onFanfareInterrupted:pauseFanfare});
   const PREFERENCE_KEYS=new Set([IronarabeI18n.LANGUAGE_STORAGE_KEY,IronarabeSound.SOUND_STORAGE_KEY,IronarabeSound.VOLUME_STORAGE_KEY]);
   const COLS=7, ROWS=9, TOTAL=COLS*ROWS;
   const GAME_SLUG='ironarabe', CHALLENGE_ID='ironarabe-official-001', BOARD_VERSION=2, CLIENT_VERSION='ironarabe-web-1.4.1-stagepack001-v2';
@@ -493,7 +494,7 @@
     phase:'home', inputLocked:false, playerName:'', savedName:'', guestStartId:null, guestCountStatus:'pending', stage:null, stageBag:[], lastStageIndex:null, tiles:[], solution:[], board:[], fixedSet:new Set(),
     selectedIndex:null, operations:0, startTime:null, elapsedMs:0, cleared:false, playId:0,
     clearPlayId:null, rafId:null, countdownToken:0, countdownTimerIds:[], resultShownPlayId:null,
-    tabPlay:null, scoreConfirmed:false, waitForSound:false,
+    tabPlay:null, scoreConfirmed:false, waitForSound:false, fanfareInterrupted:false,
     clearTimerId:null, swapTimerId:null, submittedPlayId:null,
     countdownStep:0, rankingRequestId:0, rankingRows:[], toastTimerIds:{home:null,result:null}
   };
@@ -568,6 +569,7 @@
     el.viewScoreBtn.disabled = true;
     el.completionAudio.hidden = true;
     state.waitForSound = false;
+    state.fanfareInterrupted = false;
     el.completionArtwork.replaceChildren();
   }
   function clearPendingTimers(){clearCountdownTimers();clearClearTimer();clearSwapTimer();clearAllToasts();}
@@ -644,17 +646,45 @@
     return positions;
   }
 
+  // Keep the artwork in this history entry if the tab storage quota is full.
+  function writeHistoryPlay(play) {
+    const entry = history.state;
+    if (!play && !entry?.[TAB_PLAY_KEY]) return;
+    if (entry !== null && Object.getPrototypeOf(entry) !== Object.prototype) throw new Error('Reserved history state');
+    const next = {...entry};
+    if (play) next[TAB_PLAY_KEY] = play; else delete next[TAB_PLAY_KEY];
+    history.replaceState(Object.keys(next).length ? next : null, '');
+  }
+
+  function readTabPlay() {
+    try { if (history.state?.[TAB_PLAY_KEY]) return history.state[TAB_PLAY_KEY]; } catch {}
+    try { return JSON.parse(sessionStorage.getItem(TAB_PLAY_KEY)); } catch { return null; }
+  }
+
   function saveTabPlay() {
     const play = state.tabPlay;
     if (!play) return;
     if (el.completionDialog.open) play.placed = el.completionArtwork.childElementCount;
     play.guestStatus = state.guestCountStatus;
-    try { sessionStorage.setItem(TAB_PLAY_KEY, JSON.stringify(play)); } catch {}
+    let saved = false;
+    try {
+      if (history.state?.[TAB_PLAY_KEY]) writeHistoryPlay(play);
+      else {
+        try { sessionStorage.setItem(TAB_PLAY_KEY, JSON.stringify(play)); }
+        catch (error) {
+          if (error.name !== 'QuotaExceededError') throw error;
+          writeHistoryPlay(play);
+        }
+      }
+      saved = true;
+    } catch {}
+    document.getElementById('completionSaveWarning').hidden = saved && !play.pendingPayload;
   }
 
   function forgetTabPlay() {
     state.tabPlay = null;
     try { sessionStorage.removeItem(TAB_PLAY_KEY); } catch {}
+    try { writeHistoryPlay(null); } catch {}
   }
 
   function rememberClear() {
@@ -682,9 +712,26 @@
     return state.waitForSound;
   }
 
+  function pauseFanfare() {
+    if (!el.completionDialog.open || el.completionArtwork.childElementCount !== TOTAL) return;
+    state.fanfareInterrupted = true;
+    if (sound.playbackState() === 'interrupted') {
+      el.viewScoreBtn.disabled = waitingForAudio();
+    }
+  }
+
   function scheduleArtworkTile() {
     const step = el.completionArtwork.childElementCount;
-    if (!el.completionDialog.open || document.hidden || state.clearTimerId !== null || step >= TOTAL || waitingForAudio()) return;
+    if (!el.completionDialog.open || document.hidden || state.clearTimerId !== null) return;
+    if (step >= TOTAL) {
+      if (!state.fanfareInterrupted) return;
+      el.viewScoreBtn.disabled = waitingForAudio();
+      if (el.viewScoreBtn.disabled) return;
+      state.fanfareInterrupted = false;
+      if (!state.tabPlay.silent) sound.play('complete');
+      return;
+    }
+    if (waitingForAudio()) return;
     const playId = state.playId;
     state.clearTimerId = setTimeout(() => {
       state.clearTimerId = null;
@@ -710,7 +757,7 @@
   }
 
   function resumeArtwork() {
-    if (!el.completionDialog.open || el.completionArtwork.childElementCount >= TOTAL) return;
+    if (!el.completionDialog.open || (el.completionArtwork.childElementCount >= TOTAL && !state.fanfareInterrupted)) return;
     if (!state.tabPlay.silent && sound.playbackState() === 'interrupted') sound.unlock();
     scheduleArtworkTile();
   }
@@ -761,8 +808,32 @@
   function setNameRecordPending(playerName){resetNameRecord();el.recordNameDisplay.textContent=playerName;setMessage(el.nameRecordStatus,'登録名の記録を取得中…');}
   function setNameRecordFailure(){setMessage(el.nameRecordStatus,'登録名の記録を取得できませんでした。');el.nameRecordStatus.classList.add('err');}
   function applyNameRecord(record){if(!record)return;el.recordNameDisplay.textContent=record.result_display_name||state.playerName;setMessage(el.firstScoreDisplay,'{0}秒',()=>[formatScore(Number(record.result_first_score))]);setMessage(el.bestScoreDisplay,'{0}秒',()=>[formatScore(Number(record.result_best_score))]);setMessage(el.namePlayCountDisplay,'{0}回プレイ',()=>[formatNumber(Number(record.result_play_count)||0)]);setMessage(el.nameRecordStatus,'Supabaseに保存された登録名の記録です。');el.nameRecordStatus.classList.remove('err');let badge='';if(record.is_first_play)badge='登録名の初回記録';else if(record.is_new_best)badge='登録名のベスト更新！';setMessage(el.bestBadge,badge);el.bestBadge.style.display=badge?'inline-block':'none';}
+  function syncCurrentReceipt() {
+    if (!state.cleared || state.scoreConfirmed || !state.scorePlay) return;
+    const item = scoreQueue.get(state.scorePlay.id);
+    if (item?.state === 'submitted' && item.payload.p_display_name === state.playerName &&
+        item.payload.p_client_version === state.scorePlay.clientVersion &&
+        item.payload.p_score === elapsedMsToScore(state.elapsedMs)) onScoreQueueChange(item, item.receipt);
+  }
+
+  function matchesPendingPayload(play) {
+    const p = play.pendingPayload;
+    return Boolean(p && typeof play.submissionId === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(play.submissionId) &&
+      p.p_submission_id === play.submissionId && p.p_game_slug === GAME_SLUG &&
+      p.p_display_name === play.name && p.p_client_version === CLIENT_VERSION+'-'+play.stageId &&
+      isValidScore(p.p_score) && p.p_score === elapsedMsToScore(play.elapsedMs));
+  }
+
   function onScoreQueueChange(item,receipt){
     if(item.id!==state.scorePlay?.id)return;
+    if (state.tabPlay && item.persisted === false && item.state === 'pending') {
+      state.tabPlay.pendingPayload = item.payload;
+      saveTabPlay();
+    } else if (state.tabPlay?.pendingPayload && (item.persisted === true || item.state === 'submitted')) {
+      delete state.tabPlay.pendingPayload;
+      saveTabPlay();
+    }
     document.getElementById('retryScore').hidden=item.state!=='pending';
     if(item.state==='sending')updateRankingStatus('submitting');
     else if(item.state==='submitted'){
@@ -843,6 +914,7 @@
   el.completionDialog.addEventListener('cancel', event => event.preventDefault());
   el.viewScoreBtn.addEventListener('click', () => {
     if (!el.completionDialog.open || el.viewScoreBtn.disabled) return;
+    syncCurrentReceipt();
     state.tabPlay.view = 'result';
     if (!state.tabPlay.submissionId || state.scoreConfirmed) forgetTabPlay(); else saveTabPlay();
     showResult(state.clearPlayId);
@@ -861,16 +933,30 @@
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { saveTabPlay(); clearClearTimer(); }
-    else resumeArtwork();
+    else { syncCurrentReceipt(); resumeArtwork(); }
   });
-  window.addEventListener('pageshow', resumeArtwork);
+  window.addEventListener('pageshow', () => { syncCurrentReceipt(); resumeArtwork(); });
+  window.addEventListener('storage', event => {
+    if (state.scorePlay && event.key === scoreQueue.prefix + state.scorePlay.id) syncCurrentReceipt();
+  });
   el.retireBtn.addEventListener('click',retire);
   el.board.addEventListener('click',onBoardTap);
   el.board.addEventListener('contextmenu',function(e){e.preventDefault();});
   el.againBtn.addEventListener('click',replay);
   el.homeBtn.addEventListener('click',returnHome);
   el.playerNameInput.addEventListener('input',()=>{const value=validateName(el.playerNameInput.value);if(value.ok){state.savedName=value.name;safeStorageSet(LS.playerName,value.name);}});
-  document.getElementById('retryScore').addEventListener('click',()=>{void scoreQueue.drain();});
+  document.getElementById('retryScore').addEventListener('click', () => {
+    syncCurrentReceipt();
+    const play = state.tabPlay;
+    if (play?.pendingPayload && state.scorePlay && matchesPendingPayload(play) && !scoreQueue.get(play.submissionId)) {
+      try {
+        scoreQueue.enqueue(state.scorePlay, play.pendingPayload.p_score, {
+          elapsedMs:play.elapsedMs, operations:play.operations, stageId:play.stageId
+        });
+      } catch { updateRankingStatus('failed'); return; }
+    }
+    void scoreQueue.drain();
+  });
   document.getElementById('reloadRanking').addEventListener('click',()=>loadRankings(true));
   el.homeLabLink.href=LAB_URL;
   el.resultLabLink.href=LAB_URL;
@@ -889,8 +975,7 @@
   window.addEventListener('online',function(){void guestCounter.retry({recover:true});});
   function isRestorableScore(item){const p=item?.presentation;return Boolean(item&&item.state!=='conflict'&&p&&Number.isFinite(p.elapsedMs)&&p.elapsedMs>0&&Number.isSafeInteger(p.operations)&&p.operations>=0&&typeof p.stageId==='string'&&item.payload?.p_client_version?.endsWith('-'+p.stageId)&&isValidScore(item.payload.p_score)&&elapsedMsToScore(p.elapsedMs)===item.payload.p_score);}
   function restoreTabPlay() {
-    let play;
-    try { play = JSON.parse(sessionStorage.getItem(TAB_PLAY_KEY)); } catch { return; }
+    const play = readTabPlay();
     if (!play || !['artwork','result'].includes(play.view) || !Number.isInteger(play.placed) ||
         play.placed < 0 || play.placed > TOTAL || typeof play.silent !== 'boolean' ||
         !Number.isSafeInteger(play.elapsedMs) || play.elapsedMs < 0 ||
@@ -904,13 +989,16 @@
       item.presentation.stageId === play.stageId && item.presentation.elapsedMs === play.elapsedMs &&
       item.presentation.operations === play.operations;
     state.tabPlay = play;
+    document.getElementById('completionSaveWarning').hidden = !play.pendingPayload;
     state.stage = stage;
     state.playerName = play.name;
     state.elapsedMs = play.elapsedMs;
     state.operations = play.operations;
     state.cleared = state.inputLocked = true;
     state.clearPlayId = state.submittedPlayId = ++state.playId;
-    state.scorePlay = matches ? {id:item.id, name:play.name, clientVersion:item.payload.p_client_version} : null;
+    const retryable = !item && matchesPendingPayload(play);
+    state.scorePlay = matches || retryable ? {id:play.submissionId, name:play.name,
+      clientVersion:matches ? item.payload.p_client_version : play.pendingPayload.p_client_version} : null;
     state.guestStartId = play.guestId;
     state.guestCountStatus = play.guestStatus;
     updateStageUi();
@@ -919,7 +1007,10 @@
     if (play.name) {
       setNameRecordPending(play.name);
       if (matches) onScoreQueueChange(item, item.receipt);
-      else { updateRankingStatus('failed'); setNameRecordFailure(); }
+      else {
+        updateRankingStatus('failed'); setNameRecordFailure();
+        document.getElementById('retryScore').hidden = !retryable;
+      }
     } else setGuestRecord();
     if (play.view === 'result') { showResult(state.playId); return; }
     state.tiles = buildTiles(stage.challenge);

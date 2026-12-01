@@ -407,7 +407,10 @@ async function scoreQueueAcceptance(engine){
   invalidRanking=true;await page.click('#reloadRanking');await page.waitForFunction(()=>document.querySelector('#resultRankingStatus').classList.contains('err'));invalidRanking=false;
   await page.reload();assert.equal(calls.length,2);assert.equal(await page.locator('body').getAttribute('data-phase'),'home');
   await page.selectOption('#languageSelect','ja');await page.fill('#playerNameInput','Quota');await page.evaluate(()=>{window.originalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.startsWith('ironarabe:score-pending:'))throw new DOMException('quota','QuotaExceededError');return window.originalSet.call(this,k,v)}});await page.click('#startBtn');await page.clock.runFor(4200);await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
-  await page.evaluate(board=>{for(let i=0;i<board.length;i++)if(board[i]!==i){const j=board.indexOf(i);document.querySelector(`.tile[data-pos="${i}"]`).click();document.querySelector(`.tile[data-pos="${j}"]`).click();[board[i],board[j]]=[board[j],board[i]];}},boardFixture.slice());await finishArtwork(page);assert.equal(calls.length,2);assert.match(await page.locator('#rankNote').innerText(),/端末に記録を保存できません/);await page.evaluate(()=>{Storage.prototype.setItem=window.originalSet});await page.click('#retryScore');await page.waitForFunction(()=>document.querySelector('#rankNote').textContent.includes('登録しました'));assert.equal(calls.length,3);assert.deepEqual(errors,[]);
+  await page.evaluate(board=>{for(let i=0;i<board.length;i++)if(board[i]!==i){const j=board.indexOf(i);document.querySelector(`.tile[data-pos="${i}"]`).click();document.querySelector(`.tile[data-pos="${j}"]`).click();[board[i],board[j]]=[board[j],board[i]];}},boardFixture.slice());await finishArtwork(page);assert.equal(calls.length,2);assert.match(await page.locator('#rankNote').innerText(),/端末に記録を保存できません/);const original=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('ironarabe.tab-completion.v1')).pendingPayload);
+  await page.reload();
+  assert.equal(calls.length,2,'restoring a tab-only backup requires an explicit retry');
+  await page.click('#retryScore');await page.waitForFunction(()=>document.querySelector('#rankNote').textContent.includes('登録しました'));assert.equal(calls.length,3);assert.deepEqual(calls.at(-1),original);assert.deepEqual(errors,[]);
   console.log(`PASS ${engine.name()} lost score ACK/reload/quota/malformed ranking: durable receipt, immutable result, no duplicate, no production writes`);
  }finally{await browser.close();}
 }
@@ -508,6 +511,14 @@ async function completionRecoveryAcceptance(engine) {
    assert.deepEqual(submissions[0],submissions[1],'only the old immutable score is retried');
    await page.tap('#againBtn');
 
+   await page.evaluate(()=>{
+     const original=Storage.prototype.setItem;
+     Storage.prototype.setItem=function(key,value){
+       if(this===sessionStorage && key==='ironarabe.tab-completion.v1') throw new DOMException('quota','QuotaExceededError');
+       return original.call(this,key,value);
+     };
+     history.replaceState({other:'preserved'},'');
+   });
    await solve('今回の人');
    await page.waitForFunction(()=>document.getElementById('rankNote').textContent.includes('登録しました'));
    await page.clock.runFor(4200);
@@ -519,6 +530,20 @@ async function completionRecoveryAcceptance(engine) {
    assert.equal(await page.locator('#resultTime').textContent(),namedTime+'秒');
    assert.equal(await page.locator('#namePlayCountDisplay').textContent(),'1回');
    assert.equal(submissions.length,3,'restoring a confirmed score cannot submit it again');
+   assert.deepEqual(await page.evaluate(()=>history.state),{other:'preserved'});
+   await page.tap('#againBtn');
+   online=false;
+   await solve('別タブ');
+   await finishArtwork(page);
+   await page.locator('#retryScore').waitFor({state:'visible'});
+   online=true;
+   const other=await context.newPage();
+   await other.goto(page.url());
+   await page.waitForFunction(()=>document.getElementById('rankNote').textContent.includes('登録しました'));
+   assert.equal(await page.locator('#retryScore').isVisible(), false);
+   assert.deepEqual(submissions.at(-1),submissions.at(-2));
+   assert.equal(submissions.length,5);
+   await other.close();
    assert.deepEqual(errors,[]);
    console.log(`PASS ${engine.name()} completion recovery: interrupted sound, held Enter, exact partial/finished guest art, old score isolation and confirmed named receipt`);
  } finally {

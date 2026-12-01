@@ -9,6 +9,7 @@
   'use strict';
   return {
   "ja": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "記録を保存できません。再読み込みする前にスコアを確認してください。",
     "音を再開する": "音を再開する",
     "音なしで続ける": "音なしで続ける",
     "スコア結果を確認する": "スコア結果を確認する",
@@ -112,6 +113,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。"
   },
   "en": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "The record could not be saved. View your score before reloading.",
     "音を再開する": "Resume sound",
     "音なしで続ける": "Continue without sound",
     "スコア結果を確認する": "View score",
@@ -215,6 +217,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "This device cannot save the record. To avoid losing the result, do not reload; retry when saving is available."
   },
   "es": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "No se pudo guardar el registro. Consulta tu puntuación antes de recargar.",
     "音を再開する": "Reanudar sonido",
     "音なしで続ける": "Seguir sin sonido",
     "スコア結果を確認する": "Ver puntuación",
@@ -318,6 +321,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Este dispositivo no puede guardar el registro. Para no perder el resultado, no recargues; reintenta cuando se pueda guardar."
   },
   "pt-BR": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Não foi possível salvar o registro. Veja sua pontuação antes de recarregar.",
     "音を再開する": "Retomar som",
     "音なしで続ける": "Continuar sem som",
     "スコア結果を確認する": "Ver pontuação",
@@ -421,6 +425,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Este dispositivo não consegue salvar o registro. Para não perder o resultado, não recarregue; tente novamente quando for possível salvar."
   },
   "zh-Hans": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "记录无法保存。请在刷新前查看成绩。",
     "音を再開する": "恢复声音",
     "音なしで続ける": "静音继续",
     "スコア結果を確認する": "查看成绩",
@@ -524,6 +529,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "此设备无法保存记录。为避免丢失结果，请勿刷新页面，待可保存时重试。"
   },
   "fr": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Impossible d’enregistrer la partie. Consultez votre score avant de recharger la page.",
     "音を再開する": "Reprendre le son",
     "音なしで続ける": "Continuer sans son",
     "スコア結果を確認する": "Voir le score",
@@ -627,6 +633,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Cet appareil ne peut pas enregistrer le résultat. Pour ne pas le perdre, ne rechargez pas la page ; réessayez lorsque l’enregistrement sera possible."
   },
   "de": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Der Spielstand konnte nicht gespeichert werden. Sieh dir dein Ergebnis vor dem Neuladen an.",
     "音を再開する": "Ton fortsetzen",
     "音なしで続ける": "Ohne Ton fortfahren",
     "スコア結果を確認する": "Ergebnis ansehen",
@@ -730,6 +737,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Dieses Gerät kann den Eintrag nicht speichern. Lade die Seite nicht neu, damit das Ergebnis erhalten bleibt. Versuche es erneut, sobald Speichern möglich ist."
   },
   "ko": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "기록을 저장할 수 없습니다. 새로고침하기 전에 점수를 확인하세요.",
     "音を再開する": "소리 다시 켜기",
     "音なしで続ける": "소리 없이 계속",
     "スコア結果を確認する": "점수 확인하기",
@@ -833,6 +841,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "이 기기에 기록을 저장할 수 없습니다. 결과를 잃지 않도록 새로고침하지 말고, 저장할 수 있을 때 다시 시도하세요."
   },
   "ru": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Не удалось сохранить запись. Посмотрите результат перед обновлением страницы.",
     "音を再開する": "Возобновить звук",
     "音なしで続ける": "Продолжить без звука",
     "スコア結果を確認する": "Посмотреть результат",
@@ -936,6 +945,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Устройство не может сохранить запись. Чтобы не потерять результат, не перезагружайте страницу. Повторите попытку, когда сохранение станет доступно."
   },
   "it": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Impossibile salvare la partita. Controlla il punteggio prima di ricaricare la pagina.",
     "音を再開する": "Riprendi audio",
     "音なしで続ける": "Continua senza audio",
     "スコア結果を確認する": "Vedi punteggio",
@@ -1039,6 +1049,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Questo dispositivo non può salvare il record. Per non perdere il risultato, non ricaricare la pagina; riprova quando sarà possibile salvare."
   },
   "zh-Hant": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "無法儲存紀錄。請在重新整理前查看成績。",
     "音を再開する": "恢復聲音",
     "音なしで続ける": "靜音繼續",
     "スコア結果を確認する": "查看成績",
@@ -1142,6 +1153,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "此裝置無法儲存紀錄。為避免遺失結果，請勿重新載入頁面，待可儲存時重試。"
   },
   "id": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Catatan tidak dapat disimpan. Lihat skor sebelum memuat ulang halaman.",
     "音を再開する": "Lanjutkan suara",
     "音なしで続ける": "Lanjut tanpa suara",
     "スコア結果を確認する": "Lihat skor",
@@ -1245,6 +1257,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Perangkat ini tidak dapat menyimpan catatan. Agar hasil tidak hilang, jangan muat ulang halaman; coba lagi saat penyimpanan tersedia."
   },
   "tr": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Kayıt saklanamadı. Sayfayı yenilemeden önce skoruna bak.",
     "音を再開する": "Sesi sürdür",
     "音なしで続ける": "Sessiz devam et",
     "スコア結果を確認する": "Skoru gör",
@@ -1348,6 +1361,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Bu cihaz kaydı saklayamıyor. Sonucu kaybetmemek için sayfayı yenilemeyin; kayıt mümkün olduğunda yeniden deneyin."
   },
   "vi": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Không thể lưu kết quả. Hãy xem điểm trước khi tải lại trang.",
     "音を再開する": "Bật lại âm thanh",
     "音なしで続ける": "Tiếp tục không âm thanh",
     "スコア結果を確認する": "Xem điểm",
@@ -1451,6 +1465,7 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Thiết bị này không thể lưu bản ghi. Để không mất kết quả, đừng tải lại trang; hãy thử lại khi có thể lưu."
   },
   "th": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "บันทึกผลไม่ได้ โปรดดูคะแนนก่อนโหลดหน้าใหม่",
     "音を再開する": "เปิดเสียงอีกครั้ง",
     "音なしで続ける": "เล่นต่อโดยไม่มีเสียง",
     "スコア結果を確認する": "ดูคะแนน",

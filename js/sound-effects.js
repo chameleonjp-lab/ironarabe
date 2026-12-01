@@ -26,7 +26,7 @@
     catch (_) { return undefined; }
   }
 
-  function createSoundEffects({ storage, windowObject, documentObject, onRunning } = {}) {
+  function createSoundEffects({ storage, windowObject, documentObject, onRunning, onFanfareInterrupted } = {}) {
     if (windowObject === undefined) windowObject = root.window || root;
     if (documentObject === undefined) documentObject = attempt(() => windowObject.document) || root.document;
     if (storage === undefined) storage = attempt(() => windowObject.localStorage);
@@ -37,6 +37,7 @@
     let context = null;
     let resumePending = false;
     let hasPlayed = false;
+    let fanfareEnd = 0;
     let lastInteractionAt = -Infinity;
     let lastPlayed = {};
     const voices = new Set();
@@ -71,7 +72,10 @@
 
     function stop() {
       const now = timeNow();
+      const interrupted = fanfareEnd > now;
+      fanfareEnd = 0;
       for (const voice of voices) releaseVoice(voice, true, now);
+      if (interrupted && onFanfareInterrupted) onFanfareInterrupted();
       lastInteractionAt = -Infinity;
       lastPlayed = {};
     }
@@ -170,6 +174,7 @@
           voice.oscillator.start(start);
           voice.oscillator.stop(end);
         }
+        if (kind === "complete") fanfareEnd = Math.max(...addedVoices.map(voice => voice.end));
         hasPlayed = true;
         if (spacing) {
           lastInteractionAt = now;
