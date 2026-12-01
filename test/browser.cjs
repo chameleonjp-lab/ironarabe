@@ -24,7 +24,7 @@ function shareLinkText(href){assert.ok(href,'share action links to the X compose
 async function openXDraft(page,selector){await page.clock.runFor(501);const link=page.locator(selector),text=shareLinkText(await link.getAttribute('data-share-url'));const popupPromise=page.context().waitForEvent('page');await link.tap();const popup=await popupPromise;try{await popup.waitForURL('https://twitter.com/intent/tweet**');assert.equal(shareLinkText(popup.url()),text);}finally{await popup.close();}return text;}
 async function finishArtwork(page) {
  await page.clock.runFor(4100);
- await page.tap('#viewScoreBtn');
+ await page.click('#viewScoreBtn');
 }
 async function bounds(page){
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no horizontal page overflow');
