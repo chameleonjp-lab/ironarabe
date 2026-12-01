@@ -16,6 +16,25 @@
         typeof p.p_client_version === 'string' && Number.isSafeInteger(p.p_score) && p.p_score >= 0 &&
         ['pending','sending','rejected','submitted'].includes(item.state);
     }
+    function validReceipt(receipt, payload) {
+      if (receipt?.accepted !== true || receipt.result_display_name !== payload.p_display_name ||
+          receipt.result_normalized_name !== payload.p_display_name || !int4(receipt.result_first_score) ||
+          !int4(receipt.result_best_score) || !int4(receipt.result_play_count) || receipt.result_play_count < 1 ||
+          !['was_duplicate','is_first_play','is_new_best'].every(key => typeof receipt[key] === 'boolean')) return false;
+      const best = receipt.result_best_score;
+      return scoreOrder === 'asc'
+        ? best <= payload.p_score && best <= receipt.result_first_score
+        : best >= payload.p_score && best >= receipt.result_first_score;
+    }
+    function get(id) {
+      if (!UUID.test(id)) return null;
+      try { if (storage) reconcile(id, storage.getItem(prefix + id)); } catch {}
+      const item = memory.get(id);
+      if (!item || conflicts.has(id)) return null;
+      const result = copy(item);
+      if (!validReceipt(result.receipt, result.payload)) delete result.receipt;
+      return result;
+    }
     function reconcile(id, raw) {
       if(raw===null)return;
       let item;try{item=JSON.parse(raw);}catch{conflicts.add(id);return;}
@@ -82,14 +101,12 @@
             if(!Array.isArray(response)||response.length!==1)throw new Error('Invalid score acknowledgement');
             const receipt = response[0];
             if (receipt?.accepted === false) { const error=new Error('Score rejected');error.code='PT422';throw error; }
-            if (receipt?.accepted !== true) throw new Error('Invalid score acknowledgement');
-            if (receipt.result_display_name !== item.payload.p_display_name || receipt.result_normalized_name !== item.payload.p_display_name || !int4(receipt.result_first_score) || !int4(receipt.result_best_score) || !int4(receipt.result_play_count) || receipt.result_play_count < 1 || !['was_duplicate','is_first_play','is_new_best'].every(k=>typeof receipt[k]==='boolean')) throw new Error('Invalid score acknowledgement');
-            // The normal SQL receipt includes this submitted score in its best.
-            if (scoreOrder === 'asc' ? receipt.result_best_score > item.payload.p_score : receipt.result_best_score < item.payload.p_score) throw new Error('Invalid score acknowledgement');
-            if (scoreOrder === 'asc' ? receipt.result_best_score > receipt.result_first_score : receipt.result_best_score < receipt.result_first_score) throw new Error('Invalid score acknowledgement');
+            if (!validReceipt(receipt, item.payload)) throw new Error('Invalid score acknowledgement');
             list();
             if(conflicts.has(item.id)){notify({...item,state:'conflict'});continue;}
             item.state='submitted';
+            item.receipt = Object.fromEntries(['accepted','was_duplicate','result_normalized_name','result_display_name',
+              'result_first_score','result_best_score','result_play_count','is_first_play','is_new_best'].map(key => [key,receipt[key]]));
             save(item); // Keep a tombstone. Never recreate a completed receipt on a repeated result callback.
             notify(item, receipt);
           } catch (error) {
@@ -102,7 +119,7 @@
       })().finally(() => { operation=null; });
       return operation;
     }
-    return {capture,enqueue,list,drain,prefix};
+    return {capture,enqueue,list,get,drain,prefix};
   }
   const api={createScoreQueue};
   if (typeof module === 'object' && module.exports) module.exports=api;

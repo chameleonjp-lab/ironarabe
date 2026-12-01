@@ -26,7 +26,7 @@
     catch (_) { return undefined; }
   }
 
-  function createSoundEffects({ storage, windowObject, documentObject } = {}) {
+  function createSoundEffects({ storage, windowObject, documentObject, onRunning } = {}) {
     if (windowObject === undefined) windowObject = root.window || root;
     if (documentObject === undefined) documentObject = attempt(() => windowObject.document) || root.document;
     if (storage === undefined) storage = attempt(() => windowObject.localStorage);
@@ -36,12 +36,20 @@
     let volumeLevel = savedVolume != null && String(savedVolume).trim() !== '' && Number.isFinite(Number(savedVolume)) && Number(savedVolume) >= 0 && Number(savedVolume) <= 1 ? Number(savedVolume) : 1;
     let context = null;
     let resumePending = false;
+    let hasPlayed = false;
     let lastInteractionAt = -Infinity;
     let lastPlayed = {};
     const voices = new Set();
 
     function isHidden() {
       return Boolean(attempt(() => documentObject.hidden || documentObject.visibilityState === "hidden"));
+    }
+
+    function playbackState() {
+      if (!enabled || volumeLevel === 0) return "silent";
+      if (!context && !attempt(() => typeof (windowObject.AudioContext || windowObject.webkitAudioContext) === "function")) return "silent";
+      if (context?.state === "running") return "running";
+      return hasPlayed ? "interrupted" : "locked";
     }
 
     function timeNow() {
@@ -82,8 +90,8 @@
       return enabled;
     }
 
-    // Main calls this directly in its pointer/keyboard/click handler. In
-    // particular, do not move resume() behind a promise, timeout or await.
+    // Keep resume() synchronous with a gesture. Returning to an interrupted
+    // artwork also retries an already-unlocked context when the browser permits.
     function unlock() {
       if (!enabled || volumeLevel === 0 || isHidden()) return false;
       try {
@@ -96,7 +104,10 @@
           const AudioContext = windowObject && (windowObject.AudioContext || windowObject.webkitAudioContext);
           if (typeof AudioContext !== "function") return false;
           context = new AudioContext();
-          context.onstatechange = () => { if (context.state !== "running") stop(); };
+          context.onstatechange = () => {
+            if (context.state !== "running") stop();
+            else if (onRunning) onRunning();
+          };
         }
         if (context.state === "running") return true;
         if (resumePending || typeof context.resume !== "function") return false;
@@ -159,6 +170,7 @@
           voice.oscillator.start(start);
           voice.oscillator.stop(end);
         }
+        hasPlayed = true;
         if (spacing) {
           lastInteractionAt = now;
           lastPlayed[kind] = now;
@@ -174,7 +186,7 @@
     attempt(() => documentObject.addEventListener("visibilitychange", () => { if (isHidden()) stop(); }));
     attempt(() => windowObject.addEventListener("pagehide", stop));
 
-    return { getVolume: () => volumeLevel, setVolume, isEnabled: () => enabled, setEnabled, unlock, play, stop };
+    return { getVolume: () => volumeLevel, setVolume, isEnabled: () => enabled, setEnabled, unlock, play, stop, playbackState };
   }
 
   const api = { createSoundEffects, SOUND_STORAGE_KEY, VOLUME_STORAGE_KEY };
