@@ -10,8 +10,14 @@
     select: [[0, 880, 0.04, 0.025, "sine"]],
     cancel: [[0, 440, 0.045, 0.022, "sine"]],
     swap: [[0, 659.25, 0.045, 0.024, "triangle"], [0.05, 880, 0.05, 0.024, "triangle"]],
-    // Leave room for the final swap's 100 ms phrase before celebrating.
-    complete: [[0.14, 783.99, 0.075, 0.028, "triangle"], [0.215, 987.77, 0.075, 0.028, "triangle"], [0.29, 1318.51, 0.13, 0.03, "triangle"]],
+    // Let the last placement ring before the fanfare enters.
+    complete: [
+      [0.14, 523.25, 0.09, 0.032, "triangle"],
+      [0.25, 659.25, 0.09, 0.032, "triangle"],
+      [0.36, 783.99, 0.15, 0.032, "triangle"],
+      [0.54, 1046.50, 0.34, 0.034, "triangle"],
+      [0.54, 659.25, 0.34, 0.018, "sine"]
+    ],
     result: [[0, 659.25, 0.09, 0.025, "triangle"], [0.08, 783.99, 0.09, 0.025, "triangle"], [0.16, 987.77, 0.09, 0.025, "triangle"], [0.24, 1318.51, 0.19, 0.028, "triangle"], [0.24, 987.77, 0.19, 0.018, "sine"]]
   };
 
@@ -111,10 +117,13 @@
       }
     }
 
-    function play(kind) {
+    function play(kind, step) {
       const addedVoices = [];
       try {
-        if (!Object.prototype.hasOwnProperty.call(SOUNDS, kind) || !enabled || volumeLevel === 0 || !context || context.state !== "running" || isHidden()) return false;
+        const placement = kind === "placement";
+        if (placement && (!Number.isInteger(step) || step < 0 || step >= 63)) return false;
+        if (!placement && !Object.hasOwn(SOUNDS, kind)) return false;
+        if (!enabled || volumeLevel === 0 || !context || context.state !== "running" || isHidden()) return false;
         const now = context.currentTime;
         if (!Number.isFinite(now) || now < 0) return false;
         const spacing = INTERACTION_SPACING[kind];
@@ -124,7 +133,8 @@
           if (voice.end <= now) releaseVoice(voice, false, now);
         }
         if (kind === "result") stop();
-        const notes = SOUNDS[kind];
+        // A chromatic ascent from F2 keeps all 63 notes distinct and in range.
+        const notes = placement ? [[0, 87.307 * 2 ** (step / 12), 0.055, 0.028, "triangle"]] : SOUNDS[kind];
         while (voices.size + notes.length > MAX_VOICES) {
           releaseVoice(voices.values().next().value, true, now);
         }

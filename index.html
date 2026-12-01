@@ -202,35 +202,41 @@
     box-shadow:0 0 0 1px rgba(255,255,255,.94),0 1px 3px rgba(0,0,0,.35);
     pointer-events:none;
   }
-  .board.cleared .tile { outline-color:transparent; box-shadow:inset 0 0 0 1px rgba(255,255,255,.035); filter:none; }
-  .board.cleared { animation:clearPulse .6s ease; }
-  .completion-banner {
-    position:absolute;
-    top:14px;
-    left:50%;
-    transform:translateX(-50%);
-    z-index:8;
-    min-width:180px;
-    padding:10px 18px;
-    border-radius:999px;
-    background:rgba(18,19,28,.9);
-    border:1px solid rgba(127,215,196,.8);
-    box-shadow:0 8px 24px rgba(0,0,0,.3);
-    text-align:center;
-    pointer-events:none;
+  .completion-dialog {
+    position:fixed;
+    inset:0;
+    margin:0;
+    width:100%;
+    max-width:none;
+    height:100vh;
+    height:100dvh;
+    max-height:none;
+    border:0;
+    padding:max(16px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
+            max(16px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    background:var(--bg);
+    color:var(--text);
   }
-  .completion-banner[hidden] { display:none; }
-  .completion-banner strong { display:block; color:var(--accent); font-size:22px; letter-spacing:.14em; }
-  .completion-banner span { display:block; margin-top:2px; color:var(--text); font-size:12px; font-variant-numeric:tabular-nums; }
+  .completion-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:12px; }
+  .completion-dialog::backdrop { background:var(--bg); }
+  .completion-dialog header { text-align:center; }
+  .completion-dialog h2 { margin:0; color:var(--accent); font-size:22px; }
+  .completion-dialog header p { margin:3px 0 0; color:var(--muted); font-size:14px; }
+  .artwork-space { container-type:size; display:grid; place-items:center; }
+  .completion-artwork {
+    width:min(100cqw, calc(100cqh * 7 / 9), 460px);
+    aspect-ratio:7/9;
+    display:grid;
+    grid-template:repeat(9,1fr) / repeat(7,1fr);
+    background:#1c1e2b;
+    box-shadow:0 10px 32px rgba(0,0,0,.32);
+  }
+  .completion-dialog .btn { justify-self:end; width:auto; max-width:100%; margin:0; min-height:44px; }
+  .completion-dialog .btn:disabled { visibility:hidden; }
   @keyframes tileSwapPulse {
     0% { transform:scale(.96); filter:brightness(.92); }
     55% { transform:scale(1.025); filter:brightness(1.08); }
     100% { transform:scale(1); filter:brightness(1); }
-  }
-  @keyframes clearPulse {
-    0% { box-shadow:0 10px 28px rgba(0,0,0,.18),0 0 0 0 rgba(127,215,196,0); }
-    40% { box-shadow:0 10px 28px rgba(0,0,0,.18),0 0 0 5px rgba(127,215,196,.3); }
-    100% { box-shadow:0 10px 28px rgba(0,0,0,.18),0 0 0 0 rgba(127,215,196,0); }
   }
   .game-hint { font-size:11px; color:var(--muted); text-align:center; margin:7px 0 4px; line-height:1.45; }
   .game-footer { margin-top:auto; }
@@ -323,8 +329,6 @@
   .hud .stat { min-width:0; }
   .hud .stat .k { overflow-wrap:anywhere; letter-spacing:.02em; }
   .countdown-value { max-width:100%; overflow-wrap:anywhere; font-size:clamp(32px,12vw,72px); }
-  .completion-banner { min-width:0; width:max-content; max-width:96%; border-radius:16px; }
-  .completion-banner strong { overflow-wrap:anywhere; font-size:20px; letter-spacing:.02em; }
   [hidden] { display:none !important; }
 </style>
 <meta property="og:image" content="https://chameleonjp-lab.github.io/ironarabe/assets/social-preview.png">
@@ -388,10 +392,6 @@
     </div>
     <div class="board-wrap">
       <div class="board" id="board"></div>
-      <div class="completion-banner" id="completionBanner" hidden aria-live="assertive">
-        <strong data-i18n="完成！">完成！</strong>
-        <span id="completionSummary">0.00秒・操作0回</span>
-      </div>
     </div>
     <p class="game-hint" data-i18n="2つのタイルを順番にタップすると入れ替わります。右上に印のあるタイルは動かせません。">2つのタイルを順番にタップすると入れ替わります。右上に印のあるタイルは動かせません。</p>
     <div class="game-footer"><button class="btn ghost" id="retireBtn" data-i18n="リタイア">リタイア</button></div>
@@ -402,7 +402,7 @@
     <button class="sound-toggle result-sound" id="resultSoundBtn" type="button" aria-pressed="true">効果音：ON</button>
     <div class="result-head">
       <div style="font-size:14px;color:var(--muted);letter-spacing:.1em;" data-i18n="今回の記録">今回の記録</div>
-      <div class="big-time" id="resultTime">0.00<span style="font-size:22px;" data-i18n="秒">秒</span></div>
+      <div class="big-time" id="resultTime" tabindex="-1">0.00<span style="font-size:22px;" data-i18n="秒">秒</span></div>
       <div id="bestBadge" class="badge" style="display:none;"></div>
     </div>
     <div class="card">
@@ -435,6 +435,15 @@
   </section>
 </div>
 
+<dialog class="completion-dialog" id="completionDialog" aria-labelledby="completionTitle" aria-describedby="completionStage">
+  <header>
+    <h2 id="completionTitle" tabindex="-1" autofocus data-i18n="完成！">完成！</h2>
+    <p id="completionStage"></p>
+  </header>
+  <div class="artwork-space"><div class="completion-artwork" id="completionArtwork" aria-hidden="true"></div></div>
+  <button class="btn" id="viewScoreBtn" type="button" disabled data-i18n="スコア結果を確認する">スコア結果を確認する</button>
+</dialog>
+
 <script src="js/language-options.js"></script>
 <script src="js/translations.js"></script>
 <script src="js/i18n.js"></script>
@@ -452,7 +461,8 @@
   const COLS=7, ROWS=9, TOTAL=COLS*ROWS;
   const GAME_SLUG='ironarabe', CHALLENGE_ID='ironarabe-official-001', BOARD_VERSION=2, CLIENT_VERSION='ironarabe-web-1.4.1-stagepack001-v2';
   const SCORE_SCALE=100, SCORE_DECIMALS=2, SCORE_SUBMIT_TIMEOUT_MS=10000, RANKING_FETCH_TIMEOUT_MS=10000;
-  const COUNTDOWN_STEP_MS=700, COUNTDOWN_START_MS=300, SWAP_ANIMATION_MS=140, CLEAR_BOARD_DISPLAY_MS=4000, RANKING_LIMIT=30;
+  const COUNTDOWN_STEP_MS=700, COUNTDOWN_START_MS=300, SWAP_ANIMATION_MS=140, RANKING_LIMIT=30;
+  const ARTWORK_STEP_MS = 60;
   const GAME_URL='https://chameleonjp-lab.github.io/ironarabe/';
   const LAB_URL='https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=ironarabe';
   const STAGE_ROTATION_NAMES=['0°','90°','180°','270°'];
@@ -493,7 +503,8 @@
     nameRecordTitle:document.getElementById('nameRecordTitle'), registeredOnly:Array.from(document.querySelectorAll('.registered-only')),
     countdownValue:document.getElementById('countdownValue'), countdownStage:document.getElementById('countdownStage'), board:document.getElementById('board'),
     timeDisplay:document.getElementById('timeDisplay'), operationDisplay:document.getElementById('operationDisplay'), stageDisplay:document.getElementById('stageDisplay'),
-    completionBanner:document.getElementById('completionBanner'), completionSummary:document.getElementById('completionSummary'),
+    completionDialog:document.getElementById('completionDialog'), completionStage:document.getElementById('completionStage'),
+    completionArtwork:document.getElementById('completionArtwork'), viewScoreBtn:document.getElementById('viewScoreBtn'),
     retireBtn:document.getElementById('retireBtn'), resultTime:document.getElementById('resultTime'),
     resultOperations:document.getElementById('resultOperations'), resultStage:document.getElementById('resultStage'), bestBadge:document.getElementById('bestBadge'),
     recordNameDisplay:document.getElementById('recordNameDisplay'), firstScoreDisplay:document.getElementById('firstScoreDisplay'),
@@ -539,7 +550,12 @@
   function clearSwapTimer(){if(state.swapTimerId!==null){clearTimeout(state.swapTimerId);state.swapTimerId=null;}Array.from(el.board.children).forEach(tile=>tile.classList.remove('swapping'));}
   function clearToast(name){const target=name==='result'?el.resultToast:el.homeToast;if(state.toastTimerIds[name]!==null){clearTimeout(state.toastTimerIds[name]);state.toastTimerIds[name]=null;}setMessage(target,'');target.classList.remove('err');}
   function clearAllToasts(){clearToast('home');clearToast('result');}
-  function hideCompletion(){el.completionBanner.hidden=true;setMessage(el.completionSummary,'');}
+  function hideCompletion(){
+    clearClearTimer();
+    if(el.completionDialog.open) el.completionDialog.close();
+    el.viewScoreBtn.disabled = true;
+    el.completionArtwork.replaceChildren();
+  }
   function clearPendingTimers(){clearCountdownTimers();clearClearTimer();clearSwapTimer();clearAllToasts();}
   function returnHome(){state.rankingRequestId+=1;state.rankingRows=[];state.scorePlay=null;sound.stop();stopTimer();clearPendingTimers();hideCompletion();state.selectedIndex=null;state.inputLocked=true;el.retireBtn.disabled=true;el.board.innerHTML='';el.playerNameInput.value=getSavedPlayerName();setMessage(el.nameError,'');setPhase('home');}
 
@@ -553,7 +569,7 @@
   function coordIndex(col,row){return row*COLS+col;}
   function initFixedSet(){state.fixedSet=new Set(FIXED_COORDS.map(c=>coordIndex(c[0],c[1])));}
   function shuffledBoard(){const solution=[];for(let i=0;i<TOTAL;i++)solution.push(i);const board=solution.slice(),movable=[];for(let i=0;i<TOTAL;i++){if(!state.fixedSet.has(i))movable.push(i);}const rand=mulberry32(xfnv1a(SHUFFLE_SEED)),ids=movable.map(i=>board[i]);for(let i=ids.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));const tmp=ids[i];ids[i]=ids[j];ids[j]=tmp;}let allSame=true;for(let i=0;i<ids.length;i++){if(ids[i]!==movable[i]){allSame=false;break;}}if(allSame&&ids.length>=2){const t=ids[0];ids[0]=ids[1];ids[1]=t;}for(let i=0;i<movable.length;i++)board[movable[i]]=ids[i];return {solution,board};}
-  function renderBoard(){el.board.innerHTML='';el.board.classList.remove('cleared');for(let i=0;i<TOTAL;i++){const tile=state.tiles[state.board[i]],div=document.createElement('div');div.className='tile';div.style.background=tile.color;div.dataset.pos=String(i);div.classList.add(state.fixedSet.has(i)?'fixed':'movable');el.board.appendChild(div);}}
+  function renderBoard(){el.board.innerHTML='';for(let i=0;i<TOTAL;i++){const tile=state.tiles[state.board[i]],div=document.createElement('div');div.className='tile';div.style.background=tile.color;div.dataset.pos=String(i);div.classList.add(state.fixedSet.has(i)?'fixed':'movable');el.board.appendChild(div);}}
   function updateTileVisual(pos){const div=el.board.children[pos];if(div)div.style.background=state.tiles[state.board[pos]].color;}
   function tick(){if(state.phase!=='playing'||state.cleared||state.startTime===null)return;state.elapsedMs=Math.round(performance.now()-state.startTime);el.timeDisplay.textContent=formatElapsedMs(state.elapsedMs);state.rafId=requestAnimationFrame(tick);}
   function stopTimer(){if(state.rafId!==null){cancelAnimationFrame(state.rafId);state.rafId=null;}}
@@ -593,6 +609,57 @@
     state.swapTimerId=setTimeout(function(){finishSwap(playId,a,b);},duration);
   }
   function checkCleared(){for(let i=0;i<TOTAL;i++){if(state.board[i]!==state.solution[i])return false;}return true;}
+  const spiralPositions = buildSpiralPositions(COLS, ROWS);
+  function buildSpiralPositions(cols, rows) {
+    const positions = [];
+    let left = 0, right = cols - 1, top = 0, bottom = rows - 1;
+    while (left <= right && top <= bottom) {
+      for (let x = left; x <= right; x++) positions.push(top * cols + x);
+      top++;
+      for (let y = top; y <= bottom; y++) positions.push(y * cols + right);
+      right--;
+      if (top <= bottom) {
+        for (let x = right; x >= left; x--) positions.push(bottom * cols + x);
+        bottom--;
+      }
+      if (left <= right) {
+        for (let y = bottom; y >= top; y--) positions.push(y * cols + left);
+        left++;
+      }
+    }
+    return positions;
+  }
+
+  function scheduleArtworkTile() {
+    const step = el.completionArtwork.childElementCount;
+    if (!el.completionDialog.open || document.hidden || state.clearTimerId !== null || step >= TOTAL) return;
+    const playId = state.playId;
+    state.clearTimerId = setTimeout(() => {
+      state.clearTimerId = null;
+      if (playId !== state.playId || !el.completionDialog.open || document.hidden) return;
+      const position = spiralPositions[step];
+      const tile = document.createElement('span');
+      tile.style.gridColumnStart = position % COLS + 1;
+      tile.style.gridRowStart = Math.floor(position / COLS) + 1;
+      tile.style.backgroundColor = state.tiles[state.board[position]].color;
+      el.completionArtwork.append(tile);
+      sound.play('placement', step);
+      if (step + 1 === TOTAL) {
+        sound.play('complete');
+        el.viewScoreBtn.disabled = false;
+        el.viewScoreBtn.focus({preventScroll:true});
+      } else {
+        scheduleArtworkTile();
+      }
+    }, step === 0 ? SWAP_ANIMATION_MS : ARTWORK_STEP_MS);
+  }
+
+  function openCompletion() {
+    setMessage(el.completionStage, 'STAGE {0}・{1}', () => [stageShortLabel(state.stage), stageLongLabel(state.stage)]);
+    el.completionDialog.showModal();
+    scheduleArtworkTile();
+  }
+
   function onClear(){
     if(state.cleared||state.resultShownPlayId===state.playId)return;
     clearClearTimer();
@@ -603,22 +670,14 @@
     stopTimer();
     state.elapsedMs=Math.round(performance.now()-state.startTime);
     sound.play('swap');
-    sound.play('complete');
     el.timeDisplay.textContent=formatElapsedMs(state.elapsedMs);
-    el.board.classList.add('cleared');
-    setMessage(el.completionSummary,'STAGE {0}・{1}秒・操作{2}回',()=>[stageShortLabel(state.stage),formatElapsedMs(state.elapsedMs),formatNumber(state.operations)]);
-    el.completionBanner.hidden=false;
     state.clearPlayId=state.playId;
     const playId=state.clearPlayId;
     if(state.playerName){setNameRecordPending(state.playerName);submitScoreForCurrentPlay(playId,state.playerName,state.elapsedMs);}else setGuestRecord();
-    state.clearTimerId=setTimeout(function(){
-      state.clearTimerId=null;
-      if(playId!==state.playId||state.resultShownPlayId===playId)return;
-      showResult(playId);
-    },CLEAR_BOARD_DISPLAY_MS);
+    openCompletion();
   }
   function onBoardTap(e){const target=e.target.closest('.tile');if(!target)return;const pos=parseInt(target.dataset.pos,10);if(!Number.isNaN(pos))selectTile(pos);}
-  function showResult(playId){if(playId!==state.playId||state.resultShownPlayId===playId)return;clearToast('home');hideCompletion();el.retireBtn.disabled=true;state.resultShownPlayId=playId;const score=elapsedMsToScore(state.elapsedMs);setMessage(el.resultTime,'{0}秒',()=>[formatScore(score)]);setMessage(el.resultOperations,'{0}回操作',()=>[formatNumber(state.operations)]);updateStageUi();refreshShareActions();setPhase('result');sound.play('result');loadRankings(false);}
+  function showResult(playId){if(playId!==state.playId||state.resultShownPlayId===playId)return;clearToast('home');hideCompletion();el.retireBtn.disabled=true;state.resultShownPlayId=playId;const score=elapsedMsToScore(state.elapsedMs);setMessage(el.resultTime,'{0}秒',()=>[formatScore(score)]);setMessage(el.resultOperations,'{0}回操作',()=>[formatNumber(state.operations)]);updateStageUi();refreshShareActions();setPhase('result');el.resultTime.focus({preventScroll:true});loadRankings(false);}
   function retire(){if(state.phase!=='playing'||state.cleared||state.inputLocked||state.resultShownPlayId===state.playId)return;clearClearTimer();clearSwapTimer();returnHome();}
 
   const guestCounter=IronarabeGuests.createGuestPlayCounter({
@@ -719,6 +778,15 @@
   el.startBtn.addEventListener('click',function(){startGame();});
   el.howToBtn.addEventListener('click',function(){const open=el.howToPanel.hidden;el.howToPanel.hidden=!open;el.howToBtn.setAttribute('aria-expanded',String(open));});
   el.playerNameInput.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();startGame();}});
+  el.completionDialog.addEventListener('cancel', event => event.preventDefault());
+  el.viewScoreBtn.addEventListener('click', () => {
+    if (el.completionDialog.open && !el.viewScoreBtn.disabled) showResult(state.clearPlayId);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearClearTimer();
+    else scheduleArtworkTile();
+  });
+  window.addEventListener('pageshow', scheduleArtworkTile);
   el.retireBtn.addEventListener('click',retire);
   el.board.addEventListener('click',onBoardTap);
   el.board.addEventListener('contextmenu',function(e){e.preventDefault();});

@@ -282,22 +282,39 @@ test("swap schedules two clear rising tones over about one tenth of a second", (
   assert.ok(soundEnd(context) - 10 <= 0.13);
 });
 
-test("completion preserves the final swap and follows it with a short ascending fanfare", () => {
+test("each of the 63 placements plays a higher note and follows the sound settings", () => {
   const { sound, contexts } = harness();
   sound.unlock();
-  sound.play("swap");
   const context = contexts[0];
-  const swap = context.oscillators.slice();
-  const swapEnd = soundEnd(context);
-  sound.play("complete");
-  const fanfare = context.oscillators.slice(2);
-  assert.ok(fanfare.length >= 3);
-  assert.ok(swap.every((oscillator) => !oscillator.disconnected));
-  assert.ok(fanfare[0].starts[0] >= swapEnd + 0.02);
-  assert.ok(fanfare[0].starts[0] - 10 <= 0.16);
-  const notes = fanfare.map((oscillator) => oscillator.frequency.events[0].value);
+  for (let step = 0; step < 63; step++) {
+    assert.equal(sound.play("placement", step), true);
+    context.currentTime += 0.06;
+  }
+  const notes = pitches(context);
+  assert.equal(notes.length, 63);
   assert.ok(notes.every((pitch, index) => index === 0 || pitch > notes[index - 1]));
-  assert.ok(soundEnd(context) - 10 <= 0.6);
+  sound.setVolume(0);
+  assert.equal(sound.play("placement", 1), false);
+  sound.setVolume(1);
+  sound.setEnabled(false);
+  assert.equal(sound.play("placement", 1), false);
+  assert.equal(sound.play("complete"), false);
+});
+
+test("the final placement rings out before a rising fanfare resolves on a chord", () => {
+  const { sound, contexts } = harness();
+  sound.unlock();
+  sound.play("placement", 62);
+  const context = contexts[0];
+  const placementEnd = soundEnd(context);
+  sound.play("complete");
+  const [placement, ...fanfare] = context.oscillators;
+  assert.ok(!placement.disconnected);
+  assert.ok(fanfare[0].starts[0] >= placementEnd);
+  const melody = fanfare.slice(0, -1).map(note => note.frequency.events[0].value);
+  assert.ok(melody.every((pitch, index) => index === 0 || pitch > melody[index - 1]));
+  assert.equal(fanfare.at(-1).starts[0], fanfare.at(-2).starts[0]);
+  assert.ok(soundEnd(context) - 10 < 1);
 });
 
 test("result has a separate festive phrase and can be explicitly played again", () => {
@@ -411,7 +428,7 @@ test("hiding the page and pagehide immediately silence scheduled sounds", () => 
   documentObject.hidden = false;
   documentObject.visibilityState = "visible";
   documentObject.emit("visibilitychange");
-  assert.equal(context.oscillators.length, 3);
+  assert.equal(context.oscillators.length, 5);
   sound.play("result");
   windowObject.emit("pagehide");
   assert.ok(context.oscillators.every((oscillator) => oscillator.disconnected));
