@@ -22,9 +22,13 @@ async function safeContext(browser,options){
 async function mockXComposer(context){await context.route('https://twitter.com/intent/tweet**',route=>{assert.equal(route.request().method(),'GET');assert.equal(route.request().headers().referer,undefined);return route.fulfill({contentType:'text/html',body:'<title>X composer fixture</title>'});});}
 function shareLinkText(href){assert.ok(href,'share action links to the X composer');const url=new URL(href);assert.equal(url.origin+url.pathname,'https://twitter.com/intent/tweet');assert.deepEqual([...url.searchParams.keys()],['text']);return url.searchParams.get('text');}
 async function openXDraft(page,selector){await page.clock.runFor(501);const link=page.locator(selector),text=shareLinkText(await link.getAttribute('data-share-url'));const popupPromise=page.context().waitForEvent('page');await link.tap();const popup=await popupPromise;try{await popup.waitForURL('https://twitter.com/intent/tweet**');assert.equal(shareLinkText(popup.url()),text);}finally{await popup.close();}return text;}
+async function finishArtwork(page) {
+ await page.clock.runFor(4100);
+ await page.click('#viewScoreBtn');
+}
 async function bounds(page){
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no horizontal page overflow');
- const bad=await page.locator('.screen.active button,.screen.active .x-share,.screen.active input,.screen.active select,.screen.active .record-line,.screen.active .hud,.screen.active .result-head,.screen.active .completion-banner,.screen.active .countdown-value').evaluateAll(nodes=>nodes.filter(n=>n.scrollWidth>n.clientWidth+2).map(n=>n.id||n.className));
+ const bad=await page.locator('.screen.active button,.screen.active .x-share,.screen.active input,.screen.active select,.screen.active .record-line,.screen.active .hud,.screen.active .result-head,.screen.active .countdown-value').evaluateAll(nodes=>nodes.filter(n=>n.scrollWidth>n.clientWidth+2).map(n=>n.id||n.className));
  assert.deepEqual(bad,[],'no clipped controls/text');
 }
 async function switchLanguage(page,language){
@@ -45,7 +49,7 @@ async function acceptance(engine,viewport,failAudio=false){
  },{failAudio});
  await page.route('**/js/sound-effects.js',async route=>{
   const source=fs.readFileSync(path.join(root,'js/sound-effects.js'),'utf8');
-  await route.fulfill({contentType:'text/javascript',body:source+`\nconst originalSoundFactory=IronarabeSound.createSoundEffects;IronarabeSound.createSoundEffects=(options)=>{const api=originalSoundFactory(options);return {...api,play(kind){window.__sounds.push(kind);return api.play(kind);}};};`});
+  await route.fulfill({contentType:'text/javascript',body:source+`\nconst originalSoundFactory=IronarabeSound.createSoundEffects;IronarabeSound.createSoundEffects=(options)=>{const api=originalSoundFactory(options);return {...api,play(kind,...args){window.__sounds.push(kind);return api.play(kind,...args);}};};`});
  });
  await page.route('https://*.supabase.co/**',async route=>{
   const request=route.request();const payload=request.postDataJSON();const method=new URL(request.url()).pathname.split('/').pop();calls.push({method,payload});
@@ -77,15 +81,40 @@ async function acceptance(engine,viewport,failAudio=false){
   await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
   const board=boardFixture.slice();let moves=0;
   for(let i=0;i<board.length;i++)if(board[i]!==i){const j=board.indexOf(i);await page.click(`.tile[data-pos="${i}"]`);await page.click(`.tile[data-pos="${j}"]`);[board[i],board[j]]=[board[j],board[i]];moves++;}
-  assert.equal(await page.locator('#completionBanner').isVisible(),true);
+  assert.equal(await page.locator('#completionDialog').isVisible(),true);
   const frozen=await page.locator('#timeDisplay').innerText();
-  await page.clock.runFor(3990);assert.equal(await page.locator('body').getAttribute('data-phase'),'playing');assert.equal(await page.locator('#timeDisplay').innerText(),frozen);
-  await page.clock.runFor(30);assert.equal(await page.locator('body').getAttribute('data-phase'),'result');
+  assert.equal(await page.locator('#viewScoreBtn').isVisible(), false);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#completionDialog').evaluate(dialog=>dialog.matches(':modal')), true);
+  await page.clock.runFor(750);
+  const positions = page.locator('#completionArtwork span');
+  assert.deepEqual(await positions.evaluateAll(tiles=>tiles.map(t=>(t.style.gridRowStart-1)*7+Number(t.style.gridColumnStart)-1)), [0,1,2,3,4,5,6,13,20,27,34]);
+  assert.equal(await page.evaluate(()=>__sounds.includes('complete')),false);
+  await page.clock.runFor(6000);
+  assert.equal(await page.locator('body').getAttribute('data-phase'),'playing');
+  assert.equal(await page.locator('#timeDisplay').innerText(),frozen);
+  const spiral = [0,1,2,3,4,5,6,13,20,27,34,41,48,55,62,61,60,59,58,57,56,49,42,35,28,21,14,7,
+                  8,9,10,11,12,19,26,33,40,47,54,53,52,51,50,43,36,29,22,15,16,17,18,25,32,39,46,45,44,37,30,23,24,31,38];
+  const artwork = await positions.evaluateAll(tiles=>tiles.map(t=>({pos:(t.style.gridRowStart-1)*7+Number(t.style.gridColumnStart)-1,color:t.style.backgroundColor})));
+  assert.deepEqual(artwork.map(t=>t.pos),spiral);
+  const boardColors = await page.locator('.tile').evaluateAll(tiles=>tiles.map(t=>t.style.backgroundColor));
+  assert.deepEqual(artwork.map(t=>t.color),spiral.map(pos=>boardColors[pos]));
+  assert.deepEqual(await page.evaluate(()=>__sounds.slice(-64)),[...Array(63).fill('placement'),'complete']);
+  const layout = await page.evaluate(()=>{
+    const art=document.querySelector('#completionArtwork').getBoundingClientRect(), btn=document.querySelector('#viewScoreBtn').getBoundingClientRect();
+    const tiles=Array.from(document.querySelector('#completionArtwork').children);
+    const byPos=tiles.sort((a,b)=>(a.style.gridRowStart-b.style.gridRowStart)*7+(a.style.gridColumnStart-b.style.gridColumnStart)).map(t=>t.getBoundingClientRect());
+    return {touching:byPos.every((r,i)=>(i%7===0||Math.abs(r.left-byPos[i-1].right)<0.05)&&(i<7||Math.abs(r.top-byPos[i-7].bottom)<0.05)),
+      fits:art.width>0&&art.height>0&&art.top>=0&&art.bottom<=btn.top&&btn.right<=innerWidth&&innerWidth-btn.right<50&&btn.bottom<=innerHeight&&innerHeight-btn.bottom<50};
+  });
+  assert.deepEqual(layout,{touching:true,fits:true});
+  await page.tap('#viewScoreBtn');
+  assert.equal(await page.locator('body').getAttribute('data-phase'),'result');
   assert.equal(calls.filter(c=>c.method==='submit_score_once_shared_v1').length,1);
   const sent=calls.find(c=>c.method==='submit_score_once_shared_v1').payload;
   assert.equal(sent.p_game_slug,'ironarabe');assert.equal(sent.p_display_name,'Alice 日本語');assert.ok(Number.isInteger(sent.p_score)&&sent.p_score>0);
   assert.match(sent.p_client_version,/^ironarabe-web-1\.4\.1-stagepack001-v2-(sunset|aurora|ocean|leaf|amber|wisteria|coral|nebula|breeze|autumn)-r[0-3]$/);
-  assert.equal(await page.evaluate(()=>__sounds.filter(s=>s==='complete').length),1);assert.equal(await page.evaluate(()=>__sounds.filter(s=>s==='result').length),1);
+  assert.equal(await page.evaluate(()=>__sounds.filter(s=>s==='complete').length),1);
   assert.equal(await page.evaluate(()=>__sounds.filter(s=>s==='swap').length),moves);
   releaseSubmit();await page.waitForFunction(()=>document.querySelector('#namePlayCountDisplay').textContent.includes('8'));
   for(const language of languages){await switchLanguage(page,language);await bounds(page);assert.equal(await page.locator('#recordNameDisplay').innerText(),'Alice 日本語');assert.equal(await page.locator('.ranking-name').first().innerText(),'<保持名>');}
@@ -121,7 +150,7 @@ async function failureAcceptance(engine){
  async function solve(){
   await page.fill('#playerNameInput','Alice');await page.tap('#startBtn');await page.clock.runFor(3200);await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
   const board=boardFixture.slice();for(let i=0;i<board.length;i++)if(board[i]!==i){const j=board.indexOf(i);await page.locator(`.tile[data-pos="${i}"]`).dispatchEvent('click');await page.locator(`.tile[data-pos="${j}"]`).dispatchEvent('click');[board[i],board[j]]=[board[j],board[i]];}
-  await page.clock.runFor(4001);
+  await finishArtwork(page);
  }
  try{
   await page.clock.install();await page.goto(`http://127.0.0.1:${server.address().port}/`);await solve();
@@ -153,7 +182,7 @@ async function guestAcceptance(engine,viewport){
   assert.equal(await page.inputValue('#playerNameInput'),'');await page.tap('#startBtn');await page.clock.runFor(3150);assert.equal(await page.locator('body').getAttribute('data-phase'),'playing','empty name starts normally');
   assert.equal(calls.filter(c=>c.method==='start_ironarabe_guest_play_v1').length,1);const first=calls[0].payload;assert.equal(first.p_game_slug,'ironarabe');assert.ok(!('p_display_name' in first)&&!('p_score' in first));
   await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));const board=boardFixture.slice();for(let i=0;i<board.length;i++)if(board[i]!==i){const j=board.indexOf(i);await page.locator(`.tile[data-pos="${i}"]`).dispatchEvent('click');await page.locator(`.tile[data-pos="${j}"]`).dispatchEvent('click');[board[i],board[j]]=[board[j],board[i]];}
-  await page.clock.runFor(4001);assert.equal(await page.locator('body').getAttribute('data-phase'),'result','guest count response never blocks results');await page.locator('.ranking-row').nth(29).waitFor();assert.equal(await page.locator('.ranking-row').count(),30);
+  await finishArtwork(page);assert.equal(await page.locator('body').getAttribute('data-phase'),'result','guest count response never blocks results');await page.locator('.ranking-row').nth(29).waitFor();assert.equal(await page.locator('.ranking-row').count(),30);
   assert.equal(calls.filter(c=>c.method==='submit_score_once_shared_v1').length,0);assert.equal(await page.locator('#firstScoreDisplay').isVisible(),false);assert.equal(await page.locator('#bestScoreDisplay').isVisible(),false);assert.equal(await page.locator('#namePlayCountDisplay').isVisible(),false);
   const catalog=require('../js/translations.js');for(const language of languages){await switchLanguage(page,language);assert.equal(await page.locator('#recordNameDisplay').innerText(),catalog[language]['名前なし（ランキング対象外）']);assert.equal(await page.locator('#rankNote').innerText(),catalog[language]['プレイ回数を送信中…']);}
   assert.equal(await page.locator('#resultLabLink').getAttribute('href'),details);await page.locator('.ranking-row').nth(29).scrollIntoViewIfNeeded();assert.equal(await page.locator('.ranking-name').nth(29).innerText(),'Existing 30 <&>');
@@ -205,14 +234,14 @@ async function stagePackAcceptance(engine){
    const moves=await page.evaluate(board=>{
     let moves=0;for(let i=0;i<board.length;i++)if(board[i]!==i){const j=board.indexOf(i);document.querySelector(`.tile[data-pos="${i}"]`).click();document.querySelector(`.tile[data-pos="${j}"]`).click();[board[i],board[j]]=[board[j],board[i]];moves++;}return moves;
    },boardFixture.slice());
-   assert.equal(moves,49);assert.equal(await page.locator('#completionBanner').isVisible(),true);await response;
+   assert.equal(moves,49);assert.equal(await page.locator('#completionDialog').isVisible(),true);await response;
    const submitted=calls.filter(c=>c.method==='submit_score_once_shared_v1');assert.equal(submitted.length,play+1,'one score submission per clear');
    const payload=submitted.at(-1).payload;assert.equal(payload.p_game_slug,'ironarabe');assert.equal(payload.p_display_name,'Stage Audit');assert.ok(Number.isInteger(payload.p_score)&&payload.p_score>0);
    const stage=game.STAGES.find(s=>game.CLIENT_VERSION+'-'+s.id===payload.p_client_version);assert.ok(stage,'a real stage ID is sent using the unchanged version prefix');assert.ok(!seen.has(stage.id),'no repeated problem in the forty-stage bag');seen.add(stage.id);
    const colors=await page.locator('.tile').evaluateAll(tiles=>tiles.map(tile=>tile.style.background.replace(/\s/g,'')));
    assert.deepEqual(colors,Array.from(game.buildTiles(stage.challenge),tile=>tile.color.replace(/\s/g,'')),stage.id+' actual browser colors match the complete board');
    const nf=new Intl.NumberFormat(language);assert.equal(await page.locator('#stageDisplay').innerText(),nf.format(stage.number)+' / '+nf.format(40));assert.equal(await page.locator('#stageDisplay').getAttribute('title'),catalog[language][stage.paletteName]+' '+nf.format(stage.rotation*90)+'°');
-   await page.clock.runFor(4001);assert.equal(await page.locator('body').getAttribute('data-phase'),'result');await page.locator('.ranking-row').waitFor();await bounds(page);
+   await finishArtwork(page);assert.equal(await page.locator('body').getAttribute('data-phase'),'result');await page.locator('.ranking-row').waitFor();await bounds(page);
    assert.equal(await page.locator('#resultStage').innerText(),catalog[language][stage.paletteName]+' '+nf.format(stage.rotation*90)+'° ('+nf.format(stage.number)+' / '+nf.format(40)+')');
    if(play<39){await page.locator('#againBtn').dispatchEvent('click');assert.equal(await page.inputValue('#playerNameInput'),'Stage Audit');assert.equal(await page.evaluate(()=>localStorage.getItem('ironarabe.sound.v1')),'false');}
   }
@@ -345,7 +374,7 @@ async function xShareAcceptance(engine){
   await switchLanguage(page,'ja');await page.fill('#playerNameInput','X Audit');await page.tap('#startBtn');await page.clock.runFor(4200);await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
   assert.equal(await page.evaluate(()=>{const original=window.open;let calls=0;window.open=()=>{calls++;return null};try{document.getElementById('homeXShare').click();document.getElementById('resultXShare').click();return calls;}finally{window.open=original;}}),0,'inactive home/result controls do not open during play');
   const stage=await page.locator('#stageDisplay').innerText(),title=await page.locator('#stageDisplay').getAttribute('title'),submitted=page.waitForResponse(response=>response.url().endsWith('/submit_score_once_shared_v1'));
-  await page.evaluate(board=>{for(let i=0;i<board.length;i++)if(board[i]!==i){const j=board.indexOf(i);document.querySelector(`.tile[data-pos="${i}"]`).click();document.querySelector(`.tile[data-pos="${j}"]`).click();[board[i],board[j]]=[board[j],board[i]];}},boardFixture.slice());await submitted;await page.clock.runFor(4001);assert.equal(await page.locator('body').getAttribute('data-phase'),'result');
+  await page.evaluate(board=>{for(let i=0;i<board.length;i++)if(board[i]!==i){const j=board.indexOf(i);document.querySelector(`.tile[data-pos="${i}"]`).click();document.querySelector(`.tile[data-pos="${j}"]`).click();[board[i],board[j]]=[board[j],board[i]];}},boardFixture.slice());await submitted;await finishArtwork(page);assert.equal(await page.locator('body').getAttribute('data-phase'),'result');
   const score=calls.find(call=>call.method==='submit_score_once_shared_v1').payload.p_score,resultText=`イロナラベ\nSTAGE ${stage}「${title}」を${(score/100).toFixed(2)}秒・操作49回でクリア！\n#イロナラベ #ゲーム制作\n${gameUrl}`;
   await blackButton('#resultXShare');assert.equal(await openXDraft(page,'#resultXShare'),resultText);
   await adversarialShareVisibility(page,'result',engine);await rebuiltInputAcceptance(page,'#resultXShare');
@@ -370,7 +399,7 @@ async function scoreQueueAcceptance(engine){
   await page.selectOption('#languageSelect','ja');await page.fill('#playerNameInput','Captured Alice');await page.click('#startBtn');await page.clock.runFor(4200);await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
   const sent=page.waitForResponse(r=>r.url().endsWith('/submit_score_once_shared_v1'));
   await page.evaluate(board=>{for(let i=0;i<board.length;i++)if(board[i]!==i){const j=board.indexOf(i);document.querySelector(`.tile[data-pos="${i}"]`).click();document.querySelector(`.tile[data-pos="${j}"]`).click();[board[i],board[j]]=[board[j],board[i]];}},boardFixture.slice());
-  await sent;await page.clock.runFor(4001);await page.locator('#retryScore').waitFor({state:'visible'});const share=await page.locator('#resultXShare').getAttribute('data-share-url');
+  await sent;await finishArtwork(page);await page.locator('#retryScore').waitFor({state:'visible'});const share=await page.locator('#resultXShare').getAttribute('data-share-url');
   await page.evaluate(()=>localStorage.setItem('ironarabe.v2.playerName','Later Bob'));
   offline=false;await page.reload();await page.waitForFunction(()=>document.body.dataset.phase==='result'&&document.querySelector('#rankNote').textContent.includes('登録しました'));
   assert.equal(calls.length,2);assert.deepEqual(calls[0],calls[1]);assert.equal(ledger.size,1);assert.equal(await page.locator('#recordNameDisplay').innerText(),'Captured Alice');assert.equal(await page.locator('#resultXShare').getAttribute('data-share-url'),share);
@@ -378,12 +407,153 @@ async function scoreQueueAcceptance(engine){
   invalidRanking=true;await page.click('#reloadRanking');await page.waitForFunction(()=>document.querySelector('#resultRankingStatus').classList.contains('err'));invalidRanking=false;
   await page.reload();assert.equal(calls.length,2);assert.equal(await page.locator('body').getAttribute('data-phase'),'home');
   await page.selectOption('#languageSelect','ja');await page.fill('#playerNameInput','Quota');await page.evaluate(()=>{window.originalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.startsWith('ironarabe:score-pending:'))throw new DOMException('quota','QuotaExceededError');return window.originalSet.call(this,k,v)}});await page.click('#startBtn');await page.clock.runFor(4200);await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
-  await page.evaluate(board=>{for(let i=0;i<board.length;i++)if(board[i]!==i){const j=board.indexOf(i);document.querySelector(`.tile[data-pos="${i}"]`).click();document.querySelector(`.tile[data-pos="${j}"]`).click();[board[i],board[j]]=[board[j],board[i]];}},boardFixture.slice());await page.clock.runFor(4001);assert.equal(calls.length,2);assert.match(await page.locator('#rankNote').innerText(),/端末に記録を保存できません/);await page.evaluate(()=>{Storage.prototype.setItem=window.originalSet});await page.click('#retryScore');await page.waitForFunction(()=>document.querySelector('#rankNote').textContent.includes('登録しました'));assert.equal(calls.length,3);assert.deepEqual(errors,[]);
+  await page.evaluate(board=>{for(let i=0;i<board.length;i++)if(board[i]!==i){const j=board.indexOf(i);document.querySelector(`.tile[data-pos="${i}"]`).click();document.querySelector(`.tile[data-pos="${j}"]`).click();[board[i],board[j]]=[board[j],board[i]];}},boardFixture.slice());await finishArtwork(page);assert.equal(calls.length,2);assert.match(await page.locator('#rankNote').innerText(),/端末に記録を保存できません/);const original=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('ironarabe.tab-completion.v1')).pendingPayload);
+  await page.reload();
+  assert.equal(calls.length,2,'restoring a tab-only backup requires an explicit retry');
+  await page.click('#retryScore');await page.waitForFunction(()=>document.querySelector('#rankNote').textContent.includes('登録しました'));assert.equal(calls.length,3);assert.deepEqual(calls.at(-1),original);assert.deepEqual(errors,[]);
   console.log(`PASS ${engine.name()} lost score ACK/reload/quota/malformed ranking: durable receipt, immutable result, no duplicate, no production writes`);
  }finally{await browser.close();}
 }
+// Exercise recovery through real UI events. Only ranking traffic and the browser's
+// decision to require a fresh gesture for audio are substituted.
+async function completionRecoveryAcceptance(engine) {
+ const browser = await engine.launch();
+ const context = await safeContext(browser, {viewport:{width:402,height:700},isMobile:true,hasTouch:true,reducedMotion:'reduce',locale:'ja'});
+ const errors = [], submissions = [];
+ let online = false, guests = 0;
+ await context.route('https://*.supabase.co/**', async route => {
+   const method = new URL(route.request().url()).pathname.split('/').pop(), q = route.request().postDataJSON();
+   if (method === 'get_best_score_ranking') return route.fulfill({json:[]});
+   if (method === 'start_ironarabe_guest_play_v1') {
+     guests++;
+     return route.fulfill({json:{accepted:true,start_id:q.p_start_id,play_id:'00000000-0000-4000-8000-000000000001',game_slug:q.p_game_slug,client_version:q.p_client_version}});
+   }
+   assert.equal(method,'submit_score_once_shared_v1');
+   submissions.push(q);
+   if (!online) return route.fulfill({status:503,json:{}});
+   return route.fulfill({json:[{accepted:true,was_duplicate:false,result_normalized_name:q.p_display_name,result_display_name:q.p_display_name,result_first_score:q.p_score,result_best_score:q.p_score,result_play_count:1,is_first_play:true,is_new_best:false}]});
+ });
+ await context.addInitScript(() => {
+   const Native = window.AudioContext || window.webkitAudioContext;
+   window.AudioContext = class extends Native {
+     constructor(...args) { super(...args); window.testAudio = this; }
+     resume() { return window.denyResume ? Promise.reject(new Error('gesture required')) : super.resume(); }
+   };
+   document.addEventListener('pointerdown', event => {
+     if (event.target.id === 'resumeSoundBtn') window.denyResume = false;
+   }, true);
+ });
+ const page = await context.newPage();
+ page.on('pageerror',error=>errors.push(error.message));
+ const artwork = page.locator('#completionArtwork > span'), dialog = page.locator('#completionDialog');
+ async function solve(name) {
+   await page.fill('#playerNameInput',name);
+   await page.tap('#startBtn');
+   await page.clock.runFor(3800);
+   await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
+   await page.evaluate(board => {
+     const tiles = document.getElementById('board').children;
+     for (let i=0; i<board.length; i++) {
+       const j = board.indexOf(i);
+       if (j===i) continue;
+       tiles[i].click(); tiles[j].click();
+       [board[i],board[j]] = [board[j],board[i]];
+     }
+   },boardFixture.slice());
+   assert.equal(await dialog.isVisible(),true);
+ }
+ try {
+   await page.clock.install();
+   await page.goto(`http://127.0.0.1:${server.address().port}/`);
+   await solve('前の人');
+   await page.clock.runFor(800);
+   const stoppedAt = await artwork.count();
+   await page.evaluate(async()=>{ window.denyResume=true; await window.testAudio.suspend(); window.dispatchEvent(new Event('pageshow')); });
+   await page.clock.runFor(4500);
+   assert.equal(await artwork.count(),stoppedAt,'an interrupted context must not consume the remaining notes');
+   assert.equal(await page.locator('#resumeSoundBtn').isVisible(),true);
+   await page.tap('#resumeSoundBtn');
+   await page.waitForFunction(()=>window.testAudio.state==='running');
+   await page.keyboard.down('Enter');
+   await page.clock.runFor(4100);
+   assert.equal(await artwork.count(),63);
+   await page.keyboard.down('Enter');
+   assert.equal(await dialog.isVisible(),true,'a held key cannot accept the newly available action');
+   await page.keyboard.up('Enter');
+   await page.locator('#viewScoreBtn').focus();
+   await page.keyboard.press('Enter');
+   assert.equal(await page.locator('body').getAttribute('data-phase'),'result');
+   await page.tap('#againBtn');
+
+   await solve('');
+   await page.clock.runFor(800);
+   const guestStage = await page.locator('#completionStage').textContent(), guestTime = await page.locator('#timeDisplay').textContent();
+   const placed = await artwork.count();
+   online = true;
+   const previousAck = page.waitForResponse(r=>r.url().includes('submit_score_once_shared_v1') && r.ok());
+   await page.reload();
+   await previousAck;
+   assert.equal(await dialog.isVisible(),true);
+   assert.equal(await artwork.count(),placed);
+   assert.equal(await page.locator('#completionStage').textContent(),guestStage);
+   assert.equal(await page.locator('#timeDisplay').textContent(),guestTime);
+   await page.tap('#continueSilentBtn');
+   await page.clock.runFor(5000);
+   assert.equal(await artwork.count(),63);
+   const finishedColors = await artwork.evaluateAll(tiles=>tiles.map(tile=>tile.style.backgroundColor));
+   await page.reload();
+   assert.deepEqual(await artwork.evaluateAll(tiles=>tiles.map(tile=>tile.style.backgroundColor)),finishedColors);
+   await page.tap('#viewScoreBtn');
+   assert.equal(await page.locator('#resultTime').textContent(),guestTime+'秒');
+   assert.match(await page.locator('#recordNameDisplay').textContent(),/名前なし/);
+   assert.equal(guests,1);
+   assert.equal(submissions.length,2);
+   assert.deepEqual(submissions[0],submissions[1],'only the old immutable score is retried');
+   await page.tap('#againBtn');
+
+   await page.evaluate(()=>{
+     const original=Storage.prototype.setItem;
+     Storage.prototype.setItem=function(key,value){
+       if(this===sessionStorage && key==='ironarabe.tab-completion.v1') throw new DOMException('quota','QuotaExceededError');
+       return original.call(this,key,value);
+     };
+     history.replaceState({other:'preserved'},'');
+   });
+   await solve('今回の人');
+   await page.waitForFunction(()=>document.getElementById('rankNote').textContent.includes('登録しました'));
+   await page.clock.runFor(4200);
+   const namedTime = await page.locator('#timeDisplay').textContent();
+   await page.reload();
+   assert.equal(await artwork.count(),63);
+   await page.tap('#viewScoreBtn');
+   assert.equal(await page.locator('#recordNameDisplay').textContent(),'今回の人');
+   assert.equal(await page.locator('#resultTime').textContent(),namedTime+'秒');
+   assert.equal(await page.locator('#namePlayCountDisplay').textContent(),'1回');
+   assert.equal(submissions.length,3,'restoring a confirmed score cannot submit it again');
+   assert.deepEqual(await page.evaluate(()=>history.state),{other:'preserved'});
+   await page.tap('#againBtn');
+   online=false;
+   await solve('別タブ');
+   await finishArtwork(page);
+   await page.locator('#retryScore').waitFor({state:'visible'});
+   online=true;
+   const other=await context.newPage();
+   await other.goto(page.url());
+   await page.waitForFunction(()=>document.getElementById('rankNote').textContent.includes('登録しました'));
+   assert.equal(await page.locator('#retryScore').isVisible(), false);
+   assert.deepEqual(submissions.at(-1),submissions.at(-2));
+   assert.equal(submissions.length,5);
+   await other.close();
+   assert.deepEqual(errors,[]);
+   console.log(`PASS ${engine.name()} completion recovery: interrupted sound, held Enter, exact partial/finished guest art, old score isolation and confirmed named receipt`);
+ } finally {
+   await context.close();
+   await browser.close();
+ }
+}
 (async()=>{await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));try{
  const engines=process.env.BROWSER_ENGINES==='chromium'?[chromium]:[chromium,webkit],suite=process.env.BROWSER_SUITE;
+ if(!suite || suite==='completion'){for(const engine of engines)await completionRecoveryAcceptance(engine);if(suite)return;}
  if(suite==='failure'){for(const engine of engines)await failureAcceptance(engine);return;}
  if(suite==='score-queue'){for(const engine of engines)await scoreQueueAcceptance(engine);return;}
  if(suite==='x-share'){for(const engine of engines)await xShareAcceptance(engine);return;}

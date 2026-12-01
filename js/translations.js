@@ -9,6 +9,10 @@
   'use strict';
   return {
   "ja": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "記録を保存できません。再読み込みする前にスコアを確認してください。",
+    "音を再開する": "音を再開する",
+    "音なしで続ける": "音なしで続ける",
+    "スコア結果を確認する": "スコア結果を確認する",
     "イロナラベ": "イロナラベ",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。",
     "全8ステージ": "全8ステージ",
@@ -109,6 +113,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。"
   },
   "en": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "The record could not be saved. View your score before reloading.",
+    "音を再開する": "Resume sound",
+    "音なしで続ける": "Continue without sound",
+    "スコア結果を確認する": "View score",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "A race against the clock: follow the color gradients and rearrange the 7×9 tiles into their correct positions.",
     "全8ステージ": "8 stages",
@@ -209,6 +217,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "This device cannot save the record. To avoid losing the result, do not reload; retry when saving is available."
   },
   "es": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "No se pudo guardar el registro. Consulta tu puntuación antes de recargar.",
+    "音を再開する": "Reanudar sonido",
+    "音なしで続ける": "Seguir sin sonido",
+    "スコア結果を確認する": "Ver puntuación",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "Una contrarreloj: sigue los degradados de color y coloca las fichas de la cuadrícula de 7×9 en su lugar.",
     "全8ステージ": "8 niveles",
@@ -309,6 +321,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Este dispositivo no puede guardar el registro. Para no perder el resultado, no recargues; reintenta cuando se pueda guardar."
   },
   "pt-BR": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Não foi possível salvar o registro. Veja sua pontuação antes de recarregar.",
+    "音を再開する": "Retomar som",
+    "音なしで続ける": "Continuar sem som",
+    "スコア結果を確認する": "Ver pontuação",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "Uma corrida contra o tempo: siga os degradês de cores e reorganize as peças da grade de 7×9 nos lugares certos.",
     "全8ステージ": "8 fases",
@@ -409,6 +425,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Este dispositivo não consegue salvar o registro. Para não perder o resultado, não recarregue; tente novamente quando for possível salvar."
   },
   "zh-Hans": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "记录无法保存。请在刷新前查看成绩。",
+    "音を再開する": "恢复声音",
+    "音なしで続ける": "静音继续",
+    "スコア結果を確認する": "查看成绩",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "这是一款计时挑战游戏。观察色彩渐变，将7×9的方块重新排列到正确位置。",
     "全8ステージ": "共8个关卡",
@@ -509,6 +529,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "此设备无法保存记录。为避免丢失结果，请勿刷新页面，待可保存时重试。"
   },
   "fr": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Impossible d’enregistrer la partie. Consultez votre score avant de recharger la page.",
+    "音を再開する": "Reprendre le son",
+    "音なしで続ける": "Continuer sans son",
+    "スコア結果を確認する": "Voir le score",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "Une course contre la montre : suivez les dégradés de couleurs et replacez les tuiles de la grille de 7×9 au bon endroit.",
     "全8ステージ": "8 niveaux",
@@ -609,6 +633,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Cet appareil ne peut pas enregistrer le résultat. Pour ne pas le perdre, ne rechargez pas la page ; réessayez lorsque l’enregistrement sera possible."
   },
   "de": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Der Spielstand konnte nicht gespeichert werden. Sieh dir dein Ergebnis vor dem Neuladen an.",
+    "音を再開する": "Ton fortsetzen",
+    "音なしで続ける": "Ohne Ton fortfahren",
+    "スコア結果を確認する": "Ergebnis ansehen",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "Ein Spiel gegen die Zeit: Folge den Farbverläufen und bringe die 7×9 Kacheln wieder an die richtigen Stellen.",
     "全8ステージ": "8 Level",
@@ -709,6 +737,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Dieses Gerät kann den Eintrag nicht speichern. Lade die Seite nicht neu, damit das Ergebnis erhalten bleibt. Versuche es erneut, sobald Speichern möglich ist."
   },
   "ko": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "기록을 저장할 수 없습니다. 새로고침하기 전에 점수를 확인하세요.",
+    "音を再開する": "소리 다시 켜기",
+    "音なしで続ける": "소리 없이 계속",
+    "スコア結果を確認する": "점수 확인하기",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "색의 그라데이션을 보며 7×9 타일을 올바른 위치로 다시 배열하는 타임 어택 게임입니다.",
     "全8ステージ": "총 8개 스테이지",
@@ -809,6 +841,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "이 기기에 기록을 저장할 수 없습니다. 결과를 잃지 않도록 새로고침하지 말고, 저장할 수 있을 때 다시 시도하세요."
   },
   "ru": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Не удалось сохранить запись. Посмотрите результат перед обновлением страницы.",
+    "音を再開する": "Возобновить звук",
+    "音なしで続ける": "Продолжить без звука",
+    "スコア結果を確認する": "Посмотреть результат",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "Гонка на время: следите за цветовыми переходами и расставляйте плитки поля 7×9 по правильным местам.",
     "全8ステージ": "8 уровней",
@@ -909,6 +945,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Устройство не может сохранить запись. Чтобы не потерять результат, не перезагружайте страницу. Повторите попытку, когда сохранение станет доступно."
   },
   "it": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Impossibile salvare la partita. Controlla il punteggio prima di ricaricare la pagina.",
+    "音を再開する": "Riprendi audio",
+    "音なしで続ける": "Continua senza audio",
+    "スコア結果を確認する": "Vedi punteggio",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "Una corsa contro il tempo: segui le sfumature di colore e riordina le tessere della griglia 7×9 nelle posizioni corrette.",
     "全8ステージ": "8 livelli",
@@ -1009,6 +1049,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Questo dispositivo non può salvare il record. Per non perdere il risultato, non ricaricare la pagina; riprova quando sarà possibile salvare."
   },
   "zh-Hant": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "無法儲存紀錄。請在重新整理前查看成績。",
+    "音を再開する": "恢復聲音",
+    "音なしで続ける": "靜音繼續",
+    "スコア結果を確認する": "查看成績",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "這是一款計時挑戰遊戲。觀察色彩漸層，將7×9的方塊重新排列到正確位置。",
     "全8ステージ": "共8個關卡",
@@ -1109,6 +1153,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "此裝置無法儲存紀錄。為避免遺失結果，請勿重新載入頁面，待可儲存時重試。"
   },
   "id": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Catatan tidak dapat disimpan. Lihat skor sebelum memuat ulang halaman.",
+    "音を再開する": "Lanjutkan suara",
+    "音なしで続ける": "Lanjut tanpa suara",
+    "スコア結果を確認する": "Lihat skor",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "Berpacu dengan waktu: ikuti gradasi warna dan susun kembali ubin pada bidang 7×9 ke posisi yang benar.",
     "全8ステージ": "8 level",
@@ -1209,6 +1257,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Perangkat ini tidak dapat menyimpan catatan. Agar hasil tidak hilang, jangan muat ulang halaman; coba lagi saat penyimpanan tersedia."
   },
   "tr": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Kayıt saklanamadı. Sayfayı yenilemeden önce skoruna bak.",
+    "音を再開する": "Sesi sürdür",
+    "音なしで続ける": "Sessiz devam et",
+    "スコア結果を確認する": "Skoru gör",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "Zamana karşı yarış: renk geçişlerini takip ederek 7×9 kareyi doğru yerlerine yeniden yerleştir.",
     "全8ステージ": "Toplam 8 bölüm",
@@ -1309,6 +1361,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Bu cihaz kaydı saklayamıyor. Sonucu kaybetmemek için sayfayı yenilemeyin; kayıt mümkün olduğunda yeniden deneyin."
   },
   "vi": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "Không thể lưu kết quả. Hãy xem điểm trước khi tải lại trang.",
+    "音を再開する": "Bật lại âm thanh",
+    "音なしで続ける": "Tiếp tục không âm thanh",
+    "スコア結果を確認する": "Xem điểm",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "Thử thách tính giờ: quan sát dải màu chuyển sắc và sắp xếp lại các ô trong lưới 7×9 về đúng vị trí.",
     "全8ステージ": "Tổng cộng 8 màn",
@@ -1409,6 +1465,10 @@
     "端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。": "Thiết bị này không thể lưu bản ghi. Để không mất kết quả, đừng tải lại trang; hãy thử lại khi có thể lưu."
   },
   "th": {
+    "記録を保存できません。再読み込みする前にスコアを確認してください。": "บันทึกผลไม่ได้ โปรดดูคะแนนก่อนโหลดหน้าใหม่",
+    "音を再開する": "เปิดเสียงอีกครั้ง",
+    "音なしで続ける": "เล่นต่อโดยไม่มีเสียง",
+    "スコア結果を確認する": "ดูคะแนน",
     "イロナラベ": "Ironarabe",
     "色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。": "เกมแข่งกับเวลา สังเกตการไล่สีแล้วจัดเรียงแผ่นในตาราง 7×9 กลับไปยังตำแหน่งที่ถูกต้อง",
     "全8ステージ": "ทั้งหมด 8 ด่าน",

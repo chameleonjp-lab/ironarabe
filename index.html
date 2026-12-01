@@ -202,35 +202,44 @@
     box-shadow:0 0 0 1px rgba(255,255,255,.94),0 1px 3px rgba(0,0,0,.35);
     pointer-events:none;
   }
-  .board.cleared .tile { outline-color:transparent; box-shadow:inset 0 0 0 1px rgba(255,255,255,.035); filter:none; }
-  .board.cleared { animation:clearPulse .6s ease; }
-  .completion-banner {
-    position:absolute;
-    top:14px;
-    left:50%;
-    transform:translateX(-50%);
-    z-index:8;
-    min-width:180px;
-    padding:10px 18px;
-    border-radius:999px;
-    background:rgba(18,19,28,.9);
-    border:1px solid rgba(127,215,196,.8);
-    box-shadow:0 8px 24px rgba(0,0,0,.3);
-    text-align:center;
-    pointer-events:none;
+  .completion-dialog {
+    position:fixed;
+    inset:0;
+    margin:0;
+    width:100%;
+    max-width:none;
+    height:100vh;
+    height:100dvh;
+    max-height:none;
+    border:0;
+    padding:max(16px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
+            max(16px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    background:var(--bg);
+    color:var(--text);
   }
-  .completion-banner[hidden] { display:none; }
-  .completion-banner strong { display:block; color:var(--accent); font-size:22px; letter-spacing:.14em; }
-  .completion-banner span { display:block; margin-top:2px; color:var(--text); font-size:12px; font-variant-numeric:tabular-nums; }
+  .completion-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:12px; }
+  .completion-dialog::backdrop { background:var(--bg); }
+  .completion-dialog header { text-align:center; }
+  .completion-dialog h2 { margin:0; color:var(--accent); font-size:22px; }
+  .completion-dialog header p { margin:3px 0 0; color:var(--muted); font-size:14px; }
+  .artwork-space { container-type:size; display:grid; place-items:center; }
+  .completion-artwork {
+    width:min(100cqw, calc(100cqh * 7 / 9), 460px);
+    aspect-ratio:7/9;
+    display:grid;
+    grid-template:repeat(9,1fr) / repeat(7,1fr);
+    background:#1c1e2b;
+    box-shadow:0 10px 32px rgba(0,0,0,.32);
+  }
+  .completion-dialog .btn { justify-self:end; width:auto; max-width:100%; margin:0; min-height:44px; }
+  .completion-actions { display:grid; justify-items:end; }
+  .completion-actions > * { grid-area:1 / 1; }
+  .completion-audio { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+  .completion-dialog .btn:disabled { visibility:hidden; }
   @keyframes tileSwapPulse {
     0% { transform:scale(.96); filter:brightness(.92); }
     55% { transform:scale(1.025); filter:brightness(1.08); }
     100% { transform:scale(1); filter:brightness(1); }
-  }
-  @keyframes clearPulse {
-    0% { box-shadow:0 10px 28px rgba(0,0,0,.18),0 0 0 0 rgba(127,215,196,0); }
-    40% { box-shadow:0 10px 28px rgba(0,0,0,.18),0 0 0 5px rgba(127,215,196,.3); }
-    100% { box-shadow:0 10px 28px rgba(0,0,0,.18),0 0 0 0 rgba(127,215,196,0); }
   }
   .game-hint { font-size:11px; color:var(--muted); text-align:center; margin:7px 0 4px; line-height:1.45; }
   .game-footer { margin-top:auto; }
@@ -323,8 +332,6 @@
   .hud .stat { min-width:0; }
   .hud .stat .k { overflow-wrap:anywhere; letter-spacing:.02em; }
   .countdown-value { max-width:100%; overflow-wrap:anywhere; font-size:clamp(32px,12vw,72px); }
-  .completion-banner { min-width:0; width:max-content; max-width:96%; border-radius:16px; }
-  .completion-banner strong { overflow-wrap:anywhere; font-size:20px; letter-spacing:.02em; }
   [hidden] { display:none !important; }
 </style>
 <meta property="og:image" content="https://chameleonjp-lab.github.io/ironarabe/assets/social-preview.png">
@@ -388,10 +395,6 @@
     </div>
     <div class="board-wrap">
       <div class="board" id="board"></div>
-      <div class="completion-banner" id="completionBanner" hidden aria-live="assertive">
-        <strong data-i18n="完成！">完成！</strong>
-        <span id="completionSummary">0.00秒・操作0回</span>
-      </div>
     </div>
     <p class="game-hint" data-i18n="2つのタイルを順番にタップすると入れ替わります。右上に印のあるタイルは動かせません。">2つのタイルを順番にタップすると入れ替わります。右上に印のあるタイルは動かせません。</p>
     <div class="game-footer"><button class="btn ghost" id="retireBtn" data-i18n="リタイア">リタイア</button></div>
@@ -402,7 +405,7 @@
     <button class="sound-toggle result-sound" id="resultSoundBtn" type="button" aria-pressed="true">効果音：ON</button>
     <div class="result-head">
       <div style="font-size:14px;color:var(--muted);letter-spacing:.1em;" data-i18n="今回の記録">今回の記録</div>
-      <div class="big-time" id="resultTime">0.00<span style="font-size:22px;" data-i18n="秒">秒</span></div>
+      <div class="big-time" id="resultTime" tabindex="-1">0.00<span style="font-size:22px;" data-i18n="秒">秒</span></div>
       <div id="bestBadge" class="badge" style="display:none;"></div>
     </div>
     <div class="card">
@@ -435,6 +438,22 @@
   </section>
 </div>
 
+<dialog class="completion-dialog" id="completionDialog" aria-labelledby="completionTitle" aria-describedby="completionStage">
+  <header>
+    <h2 id="completionTitle" tabindex="-1" autofocus data-i18n="完成！">完成！</h2>
+    <p id="completionStage"></p>
+    <p id="completionSaveWarning" role="status" hidden data-i18n="記録を保存できません。再読み込みする前にスコアを確認してください。">記録を保存できません。再読み込みする前にスコアを確認してください。</p>
+  </header>
+  <div class="artwork-space"><div class="completion-artwork" id="completionArtwork" aria-hidden="true"></div></div>
+  <div class="completion-actions">
+    <div class="completion-audio" id="completionAudio" hidden>
+      <button class="btn secondary" id="continueSilentBtn" type="button" data-i18n="音なしで続ける">音なしで続ける</button>
+      <button class="btn" id="resumeSoundBtn" type="button" data-i18n="音を再開する">音を再開する</button>
+    </div>
+    <button class="btn" id="viewScoreBtn" type="button" disabled data-i18n="スコア結果を確認する">スコア結果を確認する</button>
+  </div>
+</dialog>
+
 <script src="js/language-options.js"></script>
 <script src="js/translations.js"></script>
 <script src="js/i18n.js"></script>
@@ -447,12 +466,13 @@
 (function () {
   const i18n=IronarabeI18n.createI18n();
   const {t,formatNumber,setMessage}=i18n;
-  const sound=IronarabeSound.createSoundEffects();
+  const sound=IronarabeSound.createSoundEffects({onRunning:scheduleArtworkTile,onFanfareInterrupted:pauseFanfare});
   const PREFERENCE_KEYS=new Set([IronarabeI18n.LANGUAGE_STORAGE_KEY,IronarabeSound.SOUND_STORAGE_KEY,IronarabeSound.VOLUME_STORAGE_KEY]);
   const COLS=7, ROWS=9, TOTAL=COLS*ROWS;
   const GAME_SLUG='ironarabe', CHALLENGE_ID='ironarabe-official-001', BOARD_VERSION=2, CLIENT_VERSION='ironarabe-web-1.4.1-stagepack001-v2';
   const SCORE_SCALE=100, SCORE_DECIMALS=2, SCORE_SUBMIT_TIMEOUT_MS=10000, RANKING_FETCH_TIMEOUT_MS=10000;
-  const COUNTDOWN_STEP_MS=700, COUNTDOWN_START_MS=300, SWAP_ANIMATION_MS=140, CLEAR_BOARD_DISPLAY_MS=4000, RANKING_LIMIT=30;
+  const COUNTDOWN_STEP_MS=700, COUNTDOWN_START_MS=300, SWAP_ANIMATION_MS=140, RANKING_LIMIT=30;
+  const ARTWORK_STEP_MS = 60;
   const GAME_URL='https://chameleonjp-lab.github.io/ironarabe/';
   const LAB_URL='https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=ironarabe';
   const STAGE_ROTATION_NAMES=['0°','90°','180°','270°'];
@@ -467,12 +487,14 @@
   const RANKING_CONFIG={supabaseUrl:'https://mlpnjgezrnhdxsxolyzj.supabase.co',publishableKey:'sb_publishable_drzcy0v97knU6FgjqSgBHw_0A9XPdFM'};
   const LOCAL_CACHE_PREFIX='ironarabe.';
   const LS={playerName:'ironarabe.v2.playerName',oldPlayerName:'ironarabe.playerName'};
+  const TAB_PLAY_KEY = 'ironarabe.tab-completion.v1';
   const COUNTDOWN_STEPS=['3','2','1','START'];
 
   const state={
     phase:'home', inputLocked:false, playerName:'', savedName:'', guestStartId:null, guestCountStatus:'pending', stage:null, stageBag:[], lastStageIndex:null, tiles:[], solution:[], board:[], fixedSet:new Set(),
     selectedIndex:null, operations:0, startTime:null, elapsedMs:0, cleared:false, playId:0,
     clearPlayId:null, rafId:null, countdownToken:0, countdownTimerIds:[], resultShownPlayId:null,
+    tabPlay:null, scoreConfirmed:false, waitForSound:false, fanfareInterrupted:false,
     clearTimerId:null, swapTimerId:null, submittedPlayId:null,
     countdownStep:0, rankingRequestId:0, rankingRows:[], toastTimerIds:{home:null,result:null}
   };
@@ -493,7 +515,9 @@
     nameRecordTitle:document.getElementById('nameRecordTitle'), registeredOnly:Array.from(document.querySelectorAll('.registered-only')),
     countdownValue:document.getElementById('countdownValue'), countdownStage:document.getElementById('countdownStage'), board:document.getElementById('board'),
     timeDisplay:document.getElementById('timeDisplay'), operationDisplay:document.getElementById('operationDisplay'), stageDisplay:document.getElementById('stageDisplay'),
-    completionBanner:document.getElementById('completionBanner'), completionSummary:document.getElementById('completionSummary'),
+    completionDialog:document.getElementById('completionDialog'), completionStage:document.getElementById('completionStage'),
+    completionAudio:document.getElementById('completionAudio'),
+    completionArtwork:document.getElementById('completionArtwork'), viewScoreBtn:document.getElementById('viewScoreBtn'),
     retireBtn:document.getElementById('retireBtn'), resultTime:document.getElementById('resultTime'),
     resultOperations:document.getElementById('resultOperations'), resultStage:document.getElementById('resultStage'), bestBadge:document.getElementById('bestBadge'),
     recordNameDisplay:document.getElementById('recordNameDisplay'), firstScoreDisplay:document.getElementById('firstScoreDisplay'),
@@ -539,9 +563,17 @@
   function clearSwapTimer(){if(state.swapTimerId!==null){clearTimeout(state.swapTimerId);state.swapTimerId=null;}Array.from(el.board.children).forEach(tile=>tile.classList.remove('swapping'));}
   function clearToast(name){const target=name==='result'?el.resultToast:el.homeToast;if(state.toastTimerIds[name]!==null){clearTimeout(state.toastTimerIds[name]);state.toastTimerIds[name]=null;}setMessage(target,'');target.classList.remove('err');}
   function clearAllToasts(){clearToast('home');clearToast('result');}
-  function hideCompletion(){el.completionBanner.hidden=true;setMessage(el.completionSummary,'');}
+  function hideCompletion(){
+    clearClearTimer();
+    if(el.completionDialog.open) el.completionDialog.close();
+    el.viewScoreBtn.disabled = true;
+    el.completionAudio.hidden = true;
+    state.waitForSound = false;
+    state.fanfareInterrupted = false;
+    el.completionArtwork.replaceChildren();
+  }
   function clearPendingTimers(){clearCountdownTimers();clearClearTimer();clearSwapTimer();clearAllToasts();}
-  function returnHome(){state.rankingRequestId+=1;state.rankingRows=[];state.scorePlay=null;sound.stop();stopTimer();clearPendingTimers();hideCompletion();state.selectedIndex=null;state.inputLocked=true;el.retireBtn.disabled=true;el.board.innerHTML='';el.playerNameInput.value=getSavedPlayerName();setMessage(el.nameError,'');setPhase('home');}
+  function returnHome(){forgetTabPlay();state.rankingRequestId+=1;state.rankingRows=[];state.scorePlay=null;sound.stop();stopTimer();clearPendingTimers();hideCompletion();state.selectedIndex=null;state.inputLocked=true;el.retireBtn.disabled=true;el.board.innerHTML='';el.playerNameInput.value=getSavedPlayerName();setMessage(el.nameError,'');setPhase('home');}
 
   function hexToRgb(hex){const h=hex.replace('#','');return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];}
   function lerp(a,b,t){return a+(b-a)*t;}
@@ -553,7 +585,7 @@
   function coordIndex(col,row){return row*COLS+col;}
   function initFixedSet(){state.fixedSet=new Set(FIXED_COORDS.map(c=>coordIndex(c[0],c[1])));}
   function shuffledBoard(){const solution=[];for(let i=0;i<TOTAL;i++)solution.push(i);const board=solution.slice(),movable=[];for(let i=0;i<TOTAL;i++){if(!state.fixedSet.has(i))movable.push(i);}const rand=mulberry32(xfnv1a(SHUFFLE_SEED)),ids=movable.map(i=>board[i]);for(let i=ids.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));const tmp=ids[i];ids[i]=ids[j];ids[j]=tmp;}let allSame=true;for(let i=0;i<ids.length;i++){if(ids[i]!==movable[i]){allSame=false;break;}}if(allSame&&ids.length>=2){const t=ids[0];ids[0]=ids[1];ids[1]=t;}for(let i=0;i<movable.length;i++)board[movable[i]]=ids[i];return {solution,board};}
-  function renderBoard(){el.board.innerHTML='';el.board.classList.remove('cleared');for(let i=0;i<TOTAL;i++){const tile=state.tiles[state.board[i]],div=document.createElement('div');div.className='tile';div.style.background=tile.color;div.dataset.pos=String(i);div.classList.add(state.fixedSet.has(i)?'fixed':'movable');el.board.appendChild(div);}}
+  function renderBoard(){el.board.innerHTML='';for(let i=0;i<TOTAL;i++){const tile=state.tiles[state.board[i]],div=document.createElement('div');div.className='tile';div.style.background=tile.color;div.dataset.pos=String(i);div.classList.add(state.fixedSet.has(i)?'fixed':'movable');el.board.appendChild(div);}}
   function updateTileVisual(pos){const div=el.board.children[pos];if(div)div.style.background=state.tiles[state.board[pos]].color;}
   function tick(){if(state.phase!=='playing'||state.cleared||state.startTime===null)return;state.elapsedMs=Math.round(performance.now()-state.startTime);el.timeDisplay.textContent=formatElapsedMs(state.elapsedMs);state.rafId=requestAnimationFrame(tick);}
   function stopTimer(){if(state.rafId!==null){cancelAnimationFrame(state.rafId);state.rafId=null;}}
@@ -593,6 +625,143 @@
     state.swapTimerId=setTimeout(function(){finishSwap(playId,a,b);},duration);
   }
   function checkCleared(){for(let i=0;i<TOTAL;i++){if(state.board[i]!==state.solution[i])return false;}return true;}
+  const spiralPositions = buildSpiralPositions(COLS, ROWS);
+  function buildSpiralPositions(cols, rows) {
+    const positions = [];
+    let left = 0, right = cols - 1, top = 0, bottom = rows - 1;
+    while (left <= right && top <= bottom) {
+      for (let x = left; x <= right; x++) positions.push(top * cols + x);
+      top++;
+      for (let y = top; y <= bottom; y++) positions.push(y * cols + right);
+      right--;
+      if (top <= bottom) {
+        for (let x = right; x >= left; x--) positions.push(bottom * cols + x);
+        bottom--;
+      }
+      if (left <= right) {
+        for (let y = bottom; y >= top; y--) positions.push(y * cols + left);
+        left++;
+      }
+    }
+    return positions;
+  }
+
+  // Keep the artwork in this history entry if the tab storage quota is full.
+  function writeHistoryPlay(play) {
+    const entry = history.state;
+    if (!play && !entry?.[TAB_PLAY_KEY]) return;
+    if (entry !== null && Object.getPrototypeOf(entry) !== Object.prototype) throw new Error('Reserved history state');
+    const next = {...entry};
+    if (play) next[TAB_PLAY_KEY] = play; else delete next[TAB_PLAY_KEY];
+    history.replaceState(Object.keys(next).length ? next : null, '');
+  }
+
+  function readTabPlay() {
+    try { if (history.state?.[TAB_PLAY_KEY]) return history.state[TAB_PLAY_KEY]; } catch {}
+    try { return JSON.parse(sessionStorage.getItem(TAB_PLAY_KEY)); } catch { return null; }
+  }
+
+  function saveTabPlay() {
+    const play = state.tabPlay;
+    if (!play) return;
+    if (el.completionDialog.open) play.placed = el.completionArtwork.childElementCount;
+    play.guestStatus = state.guestCountStatus;
+    let saved = false;
+    try {
+      if (history.state?.[TAB_PLAY_KEY]) writeHistoryPlay(play);
+      else {
+        try { sessionStorage.setItem(TAB_PLAY_KEY, JSON.stringify(play)); }
+        catch (error) {
+          if (error.name !== 'QuotaExceededError') throw error;
+          writeHistoryPlay(play);
+        }
+      }
+      saved = true;
+    } catch {}
+    document.getElementById('completionSaveWarning').hidden = saved && !play.pendingPayload;
+  }
+
+  function forgetTabPlay() {
+    state.tabPlay = null;
+    try { sessionStorage.removeItem(TAB_PLAY_KEY); } catch {}
+    try { writeHistoryPlay(null); } catch {}
+  }
+
+  function rememberClear() {
+    state.scoreConfirmed = false;
+    state.tabPlay = {view:'artwork', placed:0, silent:false, stageId:state.stage.id,
+      elapsedMs:state.elapsedMs, operations:state.operations, name:state.playerName,
+      submissionId:state.scorePlay?.id ?? null, guestId:state.guestStartId, guestStatus:state.guestCountStatus};
+    saveTabPlay();
+  }
+
+  function placeArtworkTile(step) {
+    const position = spiralPositions[step];
+    const tile = document.createElement('span');
+    tile.style.gridColumnStart = position % COLS + 1;
+    tile.style.gridRowStart = Math.floor(position / COLS) + 1;
+    tile.style.backgroundColor = state.tiles[state.board[position]].color;
+    el.completionArtwork.append(tile);
+  }
+
+  function waitingForAudio() {
+    const audio = sound.playbackState();
+    state.waitForSound = !state.tabPlay.silent &&
+      (audio === 'interrupted' || (state.waitForSound && audio === 'locked'));
+    el.completionAudio.hidden = !state.waitForSound;
+    return state.waitForSound;
+  }
+
+  function pauseFanfare() {
+    if (!el.completionDialog.open || el.completionArtwork.childElementCount !== TOTAL) return;
+    state.fanfareInterrupted = true;
+    if (sound.playbackState() === 'interrupted') {
+      el.viewScoreBtn.disabled = waitingForAudio();
+    }
+  }
+
+  function scheduleArtworkTile() {
+    const step = el.completionArtwork.childElementCount;
+    if (!el.completionDialog.open || document.hidden || state.clearTimerId !== null) return;
+    if (step >= TOTAL) {
+      if (!state.fanfareInterrupted) return;
+      el.viewScoreBtn.disabled = waitingForAudio();
+      if (el.viewScoreBtn.disabled) return;
+      state.fanfareInterrupted = false;
+      if (!state.tabPlay.silent) sound.play('complete');
+      return;
+    }
+    if (waitingForAudio()) return;
+    const playId = state.playId;
+    state.clearTimerId = setTimeout(() => {
+      state.clearTimerId = null;
+      if (playId !== state.playId || !el.completionDialog.open || document.hidden || waitingForAudio()) return;
+      placeArtworkTile(step);
+      if (!state.tabPlay.silent) sound.play('placement', step);
+      if (step + 1 === TOTAL) {
+        if (!state.tabPlay.silent) sound.play('complete');
+        el.viewScoreBtn.disabled = false;
+        saveTabPlay();
+      } else {
+        scheduleArtworkTile();
+      }
+    }, step === 0 ? SWAP_ANIMATION_MS : ARTWORK_STEP_MS);
+  }
+
+  function openCompletion(placed = 0) {
+    setMessage(el.completionStage, 'STAGE {0}・{1}', () => [stageShortLabel(state.stage), stageLongLabel(state.stage)]);
+    for (let step = 0; step < placed; step++) placeArtworkTile(step);
+    el.viewScoreBtn.disabled = placed < TOTAL;
+    el.completionDialog.showModal();
+    scheduleArtworkTile();
+  }
+
+  function resumeArtwork() {
+    if (!el.completionDialog.open || (el.completionArtwork.childElementCount >= TOTAL && !state.fanfareInterrupted)) return;
+    if (!state.tabPlay.silent && sound.playbackState() === 'interrupted') sound.unlock();
+    scheduleArtworkTile();
+  }
+
   function onClear(){
     if(state.cleared||state.resultShownPlayId===state.playId)return;
     clearClearTimer();
@@ -603,27 +772,20 @@
     stopTimer();
     state.elapsedMs=Math.round(performance.now()-state.startTime);
     sound.play('swap');
-    sound.play('complete');
     el.timeDisplay.textContent=formatElapsedMs(state.elapsedMs);
-    el.board.classList.add('cleared');
-    setMessage(el.completionSummary,'STAGE {0}・{1}秒・操作{2}回',()=>[stageShortLabel(state.stage),formatElapsedMs(state.elapsedMs),formatNumber(state.operations)]);
-    el.completionBanner.hidden=false;
     state.clearPlayId=state.playId;
     const playId=state.clearPlayId;
+    rememberClear();
     if(state.playerName){setNameRecordPending(state.playerName);submitScoreForCurrentPlay(playId,state.playerName,state.elapsedMs);}else setGuestRecord();
-    state.clearTimerId=setTimeout(function(){
-      state.clearTimerId=null;
-      if(playId!==state.playId||state.resultShownPlayId===playId)return;
-      showResult(playId);
-    },CLEAR_BOARD_DISPLAY_MS);
+    openCompletion();
   }
   function onBoardTap(e){const target=e.target.closest('.tile');if(!target)return;const pos=parseInt(target.dataset.pos,10);if(!Number.isNaN(pos))selectTile(pos);}
-  function showResult(playId){if(playId!==state.playId||state.resultShownPlayId===playId)return;clearToast('home');hideCompletion();el.retireBtn.disabled=true;state.resultShownPlayId=playId;const score=elapsedMsToScore(state.elapsedMs);setMessage(el.resultTime,'{0}秒',()=>[formatScore(score)]);setMessage(el.resultOperations,'{0}回操作',()=>[formatNumber(state.operations)]);updateStageUi();refreshShareActions();setPhase('result');sound.play('result');loadRankings(false);}
+  function showResult(playId){if(playId!==state.playId||state.resultShownPlayId===playId)return;clearToast('home');hideCompletion();el.retireBtn.disabled=true;state.resultShownPlayId=playId;const score=elapsedMsToScore(state.elapsedMs);setMessage(el.resultTime,'{0}秒',()=>[formatScore(score)]);setMessage(el.resultOperations,'{0}回操作',()=>[formatNumber(state.operations)]);updateStageUi();refreshShareActions();setPhase('result');el.resultTime.focus({preventScroll:true});loadRankings(false);}
   function retire(){if(state.phase!=='playing'||state.cleared||state.inputLocked||state.resultShownPlayId===state.playId)return;clearClearTimer();clearSwapTimer();returnHome();}
 
   const guestCounter=IronarabeGuests.createGuestPlayCounter({
     send:function(payload){return postRpc('start_ironarabe_guest_play_v1',payload,SCORE_SUBMIT_TIMEOUT_MS);},
-    onChange:function(startId,status){if(startId!==state.guestStartId||state.playerName)return;state.guestCountStatus=status;if(state.cleared)updateGuestCountStatus();}
+    onChange:function(startId,status){if(startId!==state.guestStartId||state.playerName)return;state.guestCountStatus=status;if(state.cleared){updateGuestCountStatus();saveTabPlay();}}
   });
   function updateGuestCountStatus(){const status=state.guestCountStatus;setMessage(el.rankNote,status==='success'?'プレイ回数を記録しました':status==='failed'?'プレイ回数を送信できませんでした。接続後に再送します。':'プレイ回数を送信中…');el.rankNote.classList.toggle('err',status==='failed');}
   function setGuestRecord(){resetNameRecord();setMessage(el.nameRecordTitle,'今回の記録');setMessage(el.recordNameDisplay,'名前なし（ランキング対象外）');el.registeredOnly.forEach(row=>row.hidden=true);setMessage(el.nameRecordStatus,'名前なしのためランキングには登録しません。');updateGuestCountStatus();}
@@ -646,11 +808,41 @@
   function setNameRecordPending(playerName){resetNameRecord();el.recordNameDisplay.textContent=playerName;setMessage(el.nameRecordStatus,'登録名の記録を取得中…');}
   function setNameRecordFailure(){setMessage(el.nameRecordStatus,'登録名の記録を取得できませんでした。');el.nameRecordStatus.classList.add('err');}
   function applyNameRecord(record){if(!record)return;el.recordNameDisplay.textContent=record.result_display_name||state.playerName;setMessage(el.firstScoreDisplay,'{0}秒',()=>[formatScore(Number(record.result_first_score))]);setMessage(el.bestScoreDisplay,'{0}秒',()=>[formatScore(Number(record.result_best_score))]);setMessage(el.namePlayCountDisplay,'{0}回プレイ',()=>[formatNumber(Number(record.result_play_count)||0)]);setMessage(el.nameRecordStatus,'Supabaseに保存された登録名の記録です。');el.nameRecordStatus.classList.remove('err');let badge='';if(record.is_first_play)badge='登録名の初回記録';else if(record.is_new_best)badge='登録名のベスト更新！';setMessage(el.bestBadge,badge);el.bestBadge.style.display=badge?'inline-block':'none';}
+  function syncCurrentReceipt() {
+    if (!state.cleared || state.scoreConfirmed || !state.scorePlay) return;
+    const item = scoreQueue.get(state.scorePlay.id);
+    if (item?.state === 'submitted' && item.payload.p_display_name === state.playerName &&
+        item.payload.p_client_version === state.scorePlay.clientVersion &&
+        item.payload.p_score === elapsedMsToScore(state.elapsedMs)) onScoreQueueChange(item, item.receipt);
+  }
+
+  function matchesPendingPayload(play) {
+    const p = play.pendingPayload;
+    return Boolean(p && typeof play.submissionId === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(play.submissionId) &&
+      p.p_submission_id === play.submissionId && p.p_game_slug === GAME_SLUG &&
+      p.p_display_name === play.name && p.p_client_version === CLIENT_VERSION+'-'+play.stageId &&
+      isValidScore(p.p_score) && p.p_score === elapsedMsToScore(play.elapsedMs));
+  }
+
   function onScoreQueueChange(item,receipt){
     if(item.id!==state.scorePlay?.id)return;
+    if (state.tabPlay && item.persisted === false && item.state === 'pending') {
+      state.tabPlay.pendingPayload = item.payload;
+      saveTabPlay();
+    } else if (state.tabPlay?.pendingPayload && (item.persisted === true || item.state === 'submitted')) {
+      delete state.tabPlay.pendingPayload;
+      saveTabPlay();
+    }
     document.getElementById('retryScore').hidden=item.state!=='pending';
     if(item.state==='sending')updateRankingStatus('submitting');
-    else if(item.state==='submitted'){updateRankingStatus('success');applyNameRecord(receipt);loadRankings(true);}
+    else if(item.state==='submitted'){
+      state.scoreConfirmed=true;
+      updateRankingStatus('success');
+      if(receipt) applyNameRecord(receipt); else setNameRecordFailure();
+      if(state.tabPlay?.view==='result') forgetTabPlay();
+      loadRankings(true);
+    }
     else{updateRankingStatus('failed');setNameRecordFailure();}
     if(item.persisted===false)setMessage(el.rankNote,'端末に記録を保存できません。結果を失わないため、再読み込みせず保存できる状態で再送してください。');
   }
@@ -714,22 +906,61 @@
   el.homeXShare.addEventListener('click', createShareAction(el.homeXShare, 'home'));
   el.resultXShare.addEventListener('click', createShareAction(el.resultXShare, 'result'));
   // These calls run in the gesture stack, including iPhone Safari touch and keyboard activation.
-  document.addEventListener('pointerdown',function(e){if(!e.target.closest('.sound-toggle, .volume-control'))sound.unlock();},{capture:true,passive:true});
-  document.addEventListener('keydown',function(e){if(!e.target.closest('.sound-toggle, .volume-control'))sound.unlock();},{capture:true});
+  document.addEventListener('pointerdown',function(e){if(!e.target.closest('.sound-toggle, .volume-control, #completionDialog'))sound.unlock();},{capture:true,passive:true});
+  document.addEventListener('keydown',function(e){if(!e.target.closest('.sound-toggle, .volume-control, #completionDialog'))sound.unlock();},{capture:true});
   el.startBtn.addEventListener('click',function(){startGame();});
   el.howToBtn.addEventListener('click',function(){const open=el.howToPanel.hidden;el.howToPanel.hidden=!open;el.howToBtn.setAttribute('aria-expanded',String(open));});
   el.playerNameInput.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();startGame();}});
+  el.completionDialog.addEventListener('cancel', event => event.preventDefault());
+  el.viewScoreBtn.addEventListener('click', () => {
+    if (!el.completionDialog.open || el.viewScoreBtn.disabled) return;
+    syncCurrentReceipt();
+    state.tabPlay.view = 'result';
+    if (!state.tabPlay.submissionId || state.scoreConfirmed) forgetTabPlay(); else saveTabPlay();
+    showResult(state.clearPlayId);
+  });
+  document.getElementById('resumeSoundBtn').addEventListener('click', () => {
+    sound.unlock();
+    scheduleArtworkTile();
+  });
+  document.getElementById('continueSilentBtn').addEventListener('click', () => {
+    state.tabPlay.silent = true;
+    saveTabPlay();
+    scheduleArtworkTile();
+  });
+  el.completionDialog.addEventListener('keydown', event => {
+    if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { saveTabPlay(); clearClearTimer(); }
+    else { syncCurrentReceipt(); resumeArtwork(); }
+  });
+  window.addEventListener('pageshow', () => { syncCurrentReceipt(); resumeArtwork(); });
+  window.addEventListener('storage', event => {
+    if (state.scorePlay && event.key === scoreQueue.prefix + state.scorePlay.id) syncCurrentReceipt();
+  });
   el.retireBtn.addEventListener('click',retire);
   el.board.addEventListener('click',onBoardTap);
   el.board.addEventListener('contextmenu',function(e){e.preventDefault();});
   el.againBtn.addEventListener('click',replay);
   el.homeBtn.addEventListener('click',returnHome);
   el.playerNameInput.addEventListener('input',()=>{const value=validateName(el.playerNameInput.value);if(value.ok){state.savedName=value.name;safeStorageSet(LS.playerName,value.name);}});
-  document.getElementById('retryScore').addEventListener('click',()=>{void scoreQueue.drain();});
+  document.getElementById('retryScore').addEventListener('click', () => {
+    syncCurrentReceipt();
+    const play = state.tabPlay;
+    if (play?.pendingPayload && state.scorePlay && matchesPendingPayload(play) && !scoreQueue.get(play.submissionId)) {
+      try {
+        scoreQueue.enqueue(state.scorePlay, play.pendingPayload.p_score, {
+          elapsedMs:play.elapsedMs, operations:play.operations, stageId:play.stageId
+        });
+      } catch { updateRankingStatus('failed'); return; }
+    }
+    void scoreQueue.drain();
+  });
   document.getElementById('reloadRanking').addEventListener('click',()=>loadRankings(true));
   el.homeLabLink.href=LAB_URL;
   el.resultLabLink.href=LAB_URL;
-  window.addEventListener('pagehide',function(){stopTimer();clearCountdownTimers();clearClearTimer();clearSwapTimer();});
+  window.addEventListener('pagehide',function(){saveTabPlay();stopTimer();clearCountdownTimers();clearClearTimer();clearSwapTimer();});
 
   buildLogoChips();
   buildStagePackDots();
@@ -741,18 +972,56 @@
   setRankingState('idle','');
   refreshLanguage();
   setPhase('home');
-  void guestCounter.retry();
   window.addEventListener('online',function(){void guestCounter.retry({recover:true});});
   function isRestorableScore(item){const p=item?.presentation;return Boolean(item&&item.state!=='conflict'&&p&&Number.isFinite(p.elapsedMs)&&p.elapsedMs>0&&Number.isSafeInteger(p.operations)&&p.operations>=0&&typeof p.stageId==='string'&&item.payload?.p_client_version?.endsWith('-'+p.stageId)&&isValidScore(item.payload.p_score)&&elapsedMsToScore(p.elapsedMs)===item.payload.p_score);}
-  const restoredScore=scoreQueue.list().filter(isRestorableScore).at(-1);
-  if(restoredScore?.presentation&&Number.isFinite(restoredScore.presentation.elapsedMs)){
-    const stage=STAGES.find(value=>value.id===restoredScore.presentation.stageId);
-    if(stage){state.stage=stage;state.scorePlay={id:restoredScore.id,name:restoredScore.payload.p_display_name,clientVersion:restoredScore.payload.p_client_version};
-      state.playerName=state.scorePlay.name;state.elapsedMs=restoredScore.presentation.elapsedMs;state.operations=restoredScore.presentation.operations;
-      state.cleared=true;state.playId+=1;state.clearPlayId=state.playId;state.submittedPlayId=state.playId;
-      setNameRecordPending(state.playerName);showResult(state.playId);onScoreQueueChange(restoredScore,null);
-    }
+  function restoreTabPlay() {
+    const play = readTabPlay();
+    if (!play || !['artwork','result'].includes(play.view) || !Number.isInteger(play.placed) ||
+        play.placed < 0 || play.placed > TOTAL || typeof play.silent !== 'boolean' ||
+        !Number.isSafeInteger(play.elapsedMs) || play.elapsedMs < 0 ||
+        !Number.isSafeInteger(play.operations) || play.operations < 1 ||
+        typeof play.name !== 'string' || !validateName(play.name).ok ||
+        !['pending','failed','success'].includes(play.guestStatus)) return;
+    const stage = STAGES.find(value => value.id === play.stageId);
+    if (!stage) return;
+    const item = play.name ? scoreQueue.get(play.submissionId) : null;
+    const matches = item && isRestorableScore(item) && item.payload.p_display_name === play.name &&
+      item.presentation.stageId === play.stageId && item.presentation.elapsedMs === play.elapsedMs &&
+      item.presentation.operations === play.operations;
+    state.tabPlay = play;
+    document.getElementById('completionSaveWarning').hidden = !play.pendingPayload;
+    state.stage = stage;
+    state.playerName = play.name;
+    state.elapsedMs = play.elapsedMs;
+    state.operations = play.operations;
+    state.cleared = state.inputLocked = true;
+    state.clearPlayId = state.submittedPlayId = ++state.playId;
+    const retryable = !item && matchesPendingPayload(play);
+    state.scorePlay = matches || retryable ? {id:play.submissionId, name:play.name,
+      clientVersion:matches ? item.payload.p_client_version : play.pendingPayload.p_client_version} : null;
+    state.guestStartId = play.guestId;
+    state.guestCountStatus = play.guestStatus;
+    updateStageUi();
+    el.timeDisplay.textContent = formatElapsedMs(play.elapsedMs);
+    el.operationDisplay.textContent = formatNumber(play.operations);
+    if (play.name) {
+      setNameRecordPending(play.name);
+      if (matches) onScoreQueueChange(item, item.receipt);
+      else {
+        updateRankingStatus('failed'); setNameRecordFailure();
+        document.getElementById('retryScore').hidden = !retryable;
+      }
+    } else setGuestRecord();
+    if (play.view === 'result') { showResult(state.playId); return; }
+    state.tiles = buildTiles(stage.challenge);
+    state.board = state.tiles.map(tile => tile.id);
+    el.retireBtn.disabled = true;
+    setPhase('playing');
+    state.waitForSound = !play.silent && sound.playbackState() === 'locked';
+    openCompletion(play.placed);
   }
+  restoreTabPlay();
+  void guestCounter.retry();
   window.addEventListener('online',()=>{void scoreQueue.drain();});
   void scoreQueue.drain();
 }());

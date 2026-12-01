@@ -76,3 +76,22 @@ test('multiple SQL rows and missing acknowledgement fields remain pending',async
 test("bare acknowledgement object is not the SQL table transport",async()=>{const q=createScoreQueue({gameSlug:"test",storage:storage(),uuid:()=>ID,send:async()=>receipt(10)[0]});q.enqueue(q.capture("Alice","v1"),10);await q.drain();assert.equal(q.list().length,1)});
 
 test("legacy signed server scores are retained rather than reclassified",async()=>{const q=createScoreQueue({gameSlug:"test",storage:storage(),uuid:()=>ID,send:async()=>receipt(-1)});q.enqueue(q.capture("Alice","v1"),10);await q.drain();assert.equal(q.list().length,0)});
+
+test('a tab can read only its matching accepted receipt without retrying the score',async()=>{
+  const store=storage();
+  const create=()=>createScoreQueue({gameSlug:'test',storage:store,uuid:()=>ID,send:async()=>receipt(21)});
+  const first=create();
+  first.enqueue(first.capture('Alice','v1'),21);
+  await first.drain();
+  const restored=create();
+  assert.equal(restored.get(ID2),null);
+  assert.deepEqual(restored.get(ID).receipt,receipt(21)[0]);
+  const old=JSON.parse(store.getItem(restored.prefix+ID));
+  old.receipt.result_display_name='Bob';
+  store.setItem(restored.prefix+ID,JSON.stringify(old));
+  assert.equal(restored.get(ID).receipt,undefined);
+  delete old.receipt;
+  store.setItem(restored.prefix+ID,JSON.stringify(old));
+  assert.equal(restored.get(ID).state,'submitted');
+  assert.deepEqual(restored.list(),[]);
+});
