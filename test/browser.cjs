@@ -26,6 +26,50 @@ async function finishArtwork(page) {
  await page.clock.runFor(4100);
  await page.click('#viewScoreBtn');
 }
+async function rememberPlayedCards(page) {
+  await page.evaluate(() => {
+    window.playedCards = Array.from(document.querySelector('#board').children, node => ({
+      node, rect:node.getBoundingClientRect().toJSON()
+    }));
+  });
+}
+
+async function verifyPainting(page, stage = 'completed board') {
+  const problems = await page.evaluate(() => {
+    const canvas = document.querySelector('#finishedPainting');
+    if (getComputedStyle(canvas).opacity !== '1') return ['painting not visible'];
+    const {width,height} = canvas;
+    const pixels = canvas.getContext('2d').getImageData(0,0,width,height).data;
+    const index = (x,y) => 4*(Math.floor(y)*width+Math.floor(x));
+    const close = (a,b,tolerance) => pixels[a+3] === 255 && pixels[b+3] === 255 &&
+      [0,1,2].every(c=>Math.abs(pixels[a+c]-pixels[b+c])<=tolerance);
+    const errors = [];
+    for (const [pos,{node,rect}] of window.playedCards.entries()) {
+      const r = node.getBoundingClientRect();
+      const center = index((pos%7+.5)*width/7,(Math.floor(pos/7)+.5)*height/9);
+      const color = node.style.backgroundColor.match(/\d+/g).map(Number);
+      if (node.parentElement.id !== 'completionArtwork' || Math.abs(rect.width-r.width)>.04 ||
+          Math.abs(rect.height-r.height)>.04 || !color.every((v,c)=>Math.abs(v-pixels[center+c])<=2)) {
+        errors.push({pos, before:[rect.width,rect.height], after:[r.width,r.height], color, painted:Array.from(pixels.slice(center,center+3))});
+      }
+    }
+    for (let col=1; col<7; col++) {
+      const x = Math.round(col*width/7);
+      for (let y=0; y<height; y++) {
+        if (!close(index(x-1,y),index(x,y),4)) { errors.push('vertical seam '+col+' at '+y); break; }
+      }
+    }
+    for (let row=1; row<9; row++) {
+      const y = Math.round(row*height/9);
+      for (let x=0; x<width; x++) {
+        if (!close(index(x,y-1),index(x,y),4)) { errors.push('horizontal seam '+row+' at '+x); break; }
+      }
+    }
+    return errors;
+  });
+  assert.deepEqual(problems,[],stage+' must preserve the played cards and paint continuous joins');
+}
+
 async function bounds(page){
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no horizontal page overflow');
  const bad=await page.locator('.screen.active button,.screen.active .x-share,.screen.active input,.screen.active select,.screen.active .record-line,.screen.active .hud,.screen.active .result-head,.screen.active .countdown-value').evaluateAll(nodes=>nodes.filter(n=>n.scrollWidth>n.clientWidth+2).map(n=>n.id||n.className));
@@ -79,6 +123,7 @@ async function acceptance(engine,viewport,failAudio=false){
   assert.deepEqual(await page.evaluate(()=>__sounds),['select','cancel']);
   for(const language of languages){await switchLanguage(page,language);}
   await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
+  await rememberPlayedCards(page);
   const board=boardFixture.slice();let moves=0;
   for(let i=0;i<board.length;i++)if(board[i]!==i){const j=board.indexOf(i);await page.click(`.tile[data-pos="${i}"]`);await page.click(`.tile[data-pos="${j}"]`);[board[i],board[j]]=[board[j],board[i]];moves++;}
   assert.equal(await page.locator('#completionDialog').isVisible(),true);
@@ -87,7 +132,7 @@ async function acceptance(engine,viewport,failAudio=false){
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#completionDialog').evaluate(dialog=>dialog.matches(':modal')), true);
   await page.clock.runFor(750);
-  const positions = page.locator('#completionArtwork span');
+  const positions = page.locator('#completionArtwork > .tile');
   assert.deepEqual(await positions.evaluateAll(tiles=>tiles.map(t=>(t.style.gridRowStart-1)*7+Number(t.style.gridColumnStart)-1)), [0,1,2,3,4,5,6,13,20,27,34]);
   assert.equal(await page.evaluate(()=>__sounds.includes('complete')),false);
   await page.clock.runFor(6000);
@@ -97,7 +142,7 @@ async function acceptance(engine,viewport,failAudio=false){
                   8,9,10,11,12,19,26,33,40,47,54,53,52,51,50,43,36,29,22,15,16,17,18,25,32,39,46,45,44,37,30,23,24,31,38];
   const artwork = await positions.evaluateAll(tiles=>tiles.map(t=>({pos:(t.style.gridRowStart-1)*7+Number(t.style.gridColumnStart)-1,color:t.style.backgroundColor})));
   assert.deepEqual(artwork.map(t=>t.pos),spiral);
-  const boardColors = await page.locator('.tile').evaluateAll(tiles=>tiles.map(t=>t.style.backgroundColor));
+  const boardColors = await page.locator('.tile').evaluateAll(tiles=>tiles.sort((a,b)=>a.dataset.pos-b.dataset.pos).map(t=>t.style.backgroundColor));
   assert.deepEqual(artwork.map(t=>t.color),spiral.map(pos=>boardColors[pos]));
   assert.deepEqual(await page.evaluate(()=>__sounds.slice(-64)),[...Array(63).fill('placement'),'complete']);
   const layout = await page.evaluate(()=>{
@@ -108,6 +153,7 @@ async function acceptance(engine,viewport,failAudio=false){
       fits:art.width>0&&art.height>0&&art.top>=0&&art.bottom<=btn.top&&btn.right<=innerWidth&&innerWidth-btn.right<50&&btn.bottom<=innerHeight&&innerHeight-btn.bottom<50};
   });
   assert.deepEqual(layout,{touching:true,fits:true});
+  await verifyPainting(page);
   await page.tap('#viewScoreBtn');
   assert.equal(await page.locator('body').getAttribute('data-phase'),'result');
   assert.equal(calls.filter(c=>c.method==='submit_score_once_shared_v1').length,1);
@@ -212,9 +258,9 @@ async function guestRecoveryAcceptance(engine){
   console.log(`PASS ${engine.name()} guest recovery: online during failed request and reload preserve exact start IDs`);
  }finally{releaseFirst?.();await context.close();await browser.close();}
 }
-async function stagePackAcceptance(engine){
+async function stagePackAcceptance(engine,viewport){
  const {loadGameStages}=require('../tools/game-stage-contract.cjs'),game=loadGameStages(),catalog=require('../js/translations.js');
- const browser=await engine.launch({headless:true}),context=await safeContext(browser,{viewport:{width:402,height:874},isMobile:true,hasTouch:true,reducedMotion:'reduce',locale:'en-US'}),page=await context.newPage();
+ const browser=await engine.launch({headless:true}),context=await safeContext(browser,{viewport,isMobile:true,hasTouch:true,reducedMotion:'reduce',locale:'en-US'}),page=await context.newPage();
  const calls=[],errors=[],seen=new Set();page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(()=>localStorage.setItem('ironarabe.sound.v1','false'));
  await page.route('https://*.supabase.co/**',async route=>{
@@ -229,7 +275,8 @@ async function stagePackAcceptance(engine){
    const language=languages[play%languages.length];await switchLanguage(page,language);
    await page.locator('#startBtn').dispatchEvent('click');await page.clock.runFor(4200);await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
    assert.equal(await page.locator('body').getAttribute('data-phase'),'playing');assert.equal(await page.locator('.tile').count(),63);assert.equal(await page.locator('.tile.fixed').count(),8);
-   for(const viewport of [{width:402,height:874},{width:874,height:402}]){await page.setViewportSize(viewport);await bounds(page);}
+   await bounds(page);
+   await rememberPlayedCards(page);
    const response=page.waitForResponse(r=>r.url().endsWith('/submit_score_once_shared_v1'));
    const moves=await page.evaluate(board=>{
     let moves=0;for(let i=0;i<board.length;i++)if(board[i]!==i){const j=board.indexOf(i);document.querySelector(`.tile[data-pos="${i}"]`).click();document.querySelector(`.tile[data-pos="${j}"]`).click();[board[i],board[j]]=[board[j],board[i]];moves++;}return moves;
@@ -238,14 +285,16 @@ async function stagePackAcceptance(engine){
    const submitted=calls.filter(c=>c.method==='submit_score_once_shared_v1');assert.equal(submitted.length,play+1,'one score submission per clear');
    const payload=submitted.at(-1).payload;assert.equal(payload.p_game_slug,'ironarabe');assert.equal(payload.p_display_name,'Stage Audit');assert.ok(Number.isInteger(payload.p_score)&&payload.p_score>0);
    const stage=game.STAGES.find(s=>game.CLIENT_VERSION+'-'+s.id===payload.p_client_version);assert.ok(stage,'a real stage ID is sent using the unchanged version prefix');assert.ok(!seen.has(stage.id),'no repeated problem in the forty-stage bag');seen.add(stage.id);
-   const colors=await page.locator('.tile').evaluateAll(tiles=>tiles.map(tile=>tile.style.background.replace(/\s/g,'')));
+   const colors=await page.locator('.tile').evaluateAll(tiles=>tiles.sort((a,b)=>a.dataset.pos-b.dataset.pos).map(tile=>tile.style.background.replace(/\s/g,'')));
    assert.deepEqual(colors,Array.from(game.buildTiles(stage.challenge),tile=>tile.color.replace(/\s/g,'')),stage.id+' actual browser colors match the complete board');
    const nf=new Intl.NumberFormat(language);assert.equal(await page.locator('#stageDisplay').innerText(),nf.format(stage.number)+' / '+nf.format(40));assert.equal(await page.locator('#stageDisplay').getAttribute('title'),catalog[language][stage.paletteName]+' '+nf.format(stage.rotation*90)+'°');
-   await finishArtwork(page);assert.equal(await page.locator('body').getAttribute('data-phase'),'result');await page.locator('.ranking-row').waitFor();await bounds(page);
+   await page.clock.runFor(4100);
+   await verifyPainting(page,stage.id);
+   await page.click('#viewScoreBtn');assert.equal(await page.locator('body').getAttribute('data-phase'),'result');await page.locator('.ranking-row').waitFor();await bounds(page);
    assert.equal(await page.locator('#resultStage').innerText(),catalog[language][stage.paletteName]+' '+nf.format(stage.rotation*90)+'° ('+nf.format(stage.number)+' / '+nf.format(40)+')');
    if(play<39){await page.locator('#againBtn').dispatchEvent('click');assert.equal(await page.inputValue('#playerNameInput'),'Stage Audit');assert.equal(await page.evaluate(()=>localStorage.getItem('ironarabe.sound.v1')),'false');}
   }
-  assert.equal(seen.size,40);assert.deepEqual(errors,[]);console.log(`PASS ${engine.name()} all 40 stages: 63 colors, 8 anchors, 49 swaps, portrait/landscape, translated names, results, compatible mock scores`);
+  assert.equal(seen.size,40);assert.deepEqual(errors,[]);console.log(`PASS ${engine.name()} ${viewport.width}x${viewport.height} all 40 stages: original cards, dimensions, center colors, horizontal and vertical joins, translated names, results, compatible mock scores`);
  }finally{await context.close();await browser.close();}
 }
 async function homeStartAcceptance(engine){
@@ -445,7 +494,7 @@ async function completionRecoveryAcceptance(engine) {
  });
  const page = await context.newPage();
  page.on('pageerror',error=>errors.push(error.message));
- const artwork = page.locator('#completionArtwork > span'), dialog = page.locator('#completionDialog');
+ const artwork = page.locator('#completionArtwork > .tile'), dialog = page.locator('#completionDialog');
  async function solve(name) {
    await page.fill('#playerNameInput',name);
    await page.tap('#startBtn');
@@ -562,7 +611,7 @@ async function completionRecoveryAcceptance(engine) {
  if(suite!=='guest'&&suite!=='stage-pack')for(const engine of engines)await failureAcceptance(engine);
  if(suite!=='stage-pack')for(const engine of engines)for(const viewport of [{width:402,height:874},{width:874,height:402}])await guestAcceptance(engine,viewport);
  if(suite!=='stage-pack')for(const engine of engines)await guestRecoveryAcceptance(engine);
- if(suite!=='guest')for(const engine of engines)await stagePackAcceptance(engine);
+ if(suite!=='guest')for(const engine of engines)for(const viewport of [{width:402,height:700},{width:874,height:402}])await stagePackAcceptance(engine,viewport);
  if(!suite)for(const engine of engines)await homeStartAcceptance(engine);
  if(!suite)for(const engine of engines)await xShareAcceptance(engine);
  if(!suite)for(const engine of engines)await scoreQueueAcceptance(engine);
