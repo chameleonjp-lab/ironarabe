@@ -50,7 +50,7 @@ async function verifyPainting(page, stage = 'completed board') {
       const color = node.style.backgroundColor.match(/\d+/g).map(Number);
       if (node.parentElement.id !== 'completionArtwork' || Math.abs(rect.width-r.width)>.04 ||
           Math.abs(rect.height-r.height)>.04 || !color.every((v,c)=>Math.abs(v-pixels[center+c])<=2)) {
-        errors.push('card '+pos);
+        errors.push({pos, before:[rect.width,rect.height], after:[r.width,r.height], color, painted:Array.from(pixels.slice(center,center+3))});
       }
     }
     for (let col=1; col<7; col++) {
@@ -258,9 +258,9 @@ async function guestRecoveryAcceptance(engine){
   console.log(`PASS ${engine.name()} guest recovery: online during failed request and reload preserve exact start IDs`);
  }finally{releaseFirst?.();await context.close();await browser.close();}
 }
-async function stagePackAcceptance(engine){
+async function stagePackAcceptance(engine,viewport){
  const {loadGameStages}=require('../tools/game-stage-contract.cjs'),game=loadGameStages(),catalog=require('../js/translations.js');
- const browser=await engine.launch({headless:true}),context=await safeContext(browser,{viewport:{width:402,height:874},isMobile:true,hasTouch:true,reducedMotion:'reduce',locale:'en-US'}),page=await context.newPage();
+ const browser=await engine.launch({headless:true}),context=await safeContext(browser,{viewport,isMobile:true,hasTouch:true,reducedMotion:'reduce',locale:'en-US'}),page=await context.newPage();
  const calls=[],errors=[],seen=new Set();page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(()=>localStorage.setItem('ironarabe.sound.v1','false'));
  await page.route('https://*.supabase.co/**',async route=>{
@@ -275,7 +275,7 @@ async function stagePackAcceptance(engine){
    const language=languages[play%languages.length];await switchLanguage(page,language);
    await page.locator('#startBtn').dispatchEvent('click');await page.clock.runFor(4200);await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
    assert.equal(await page.locator('body').getAttribute('data-phase'),'playing');assert.equal(await page.locator('.tile').count(),63);assert.equal(await page.locator('.tile.fixed').count(),8);
-   for(const viewport of [{width:402,height:874},{width:874,height:402}]){await page.setViewportSize(viewport);await bounds(page);}
+   await bounds(page);
    await rememberPlayedCards(page);
    const response=page.waitForResponse(r=>r.url().endsWith('/submit_score_once_shared_v1'));
    const moves=await page.evaluate(board=>{
@@ -294,7 +294,7 @@ async function stagePackAcceptance(engine){
    assert.equal(await page.locator('#resultStage').innerText(),catalog[language][stage.paletteName]+' '+nf.format(stage.rotation*90)+'° ('+nf.format(stage.number)+' / '+nf.format(40)+')');
    if(play<39){await page.locator('#againBtn').dispatchEvent('click');assert.equal(await page.inputValue('#playerNameInput'),'Stage Audit');assert.equal(await page.evaluate(()=>localStorage.getItem('ironarabe.sound.v1')),'false');}
   }
-  assert.equal(seen.size,40);assert.deepEqual(errors,[]);console.log(`PASS ${engine.name()} all 40 stages: 63 colors, 8 anchors, 49 swaps, portrait/landscape, translated names, results, compatible mock scores`);
+  assert.equal(seen.size,40);assert.deepEqual(errors,[]);console.log(`PASS ${engine.name()} ${viewport.width}x${viewport.height} all 40 stages: original cards, dimensions, center colors, horizontal and vertical joins, translated names, results, compatible mock scores`);
  }finally{await context.close();await browser.close();}
 }
 async function homeStartAcceptance(engine){
@@ -611,7 +611,7 @@ async function completionRecoveryAcceptance(engine) {
  if(suite!=='guest'&&suite!=='stage-pack')for(const engine of engines)await failureAcceptance(engine);
  if(suite!=='stage-pack')for(const engine of engines)for(const viewport of [{width:402,height:874},{width:874,height:402}])await guestAcceptance(engine,viewport);
  if(suite!=='stage-pack')for(const engine of engines)await guestRecoveryAcceptance(engine);
- if(suite!=='guest')for(const engine of engines)await stagePackAcceptance(engine);
+ if(suite!=='guest')for(const engine of engines)for(const viewport of [{width:402,height:700},{width:874,height:402}])await stagePackAcceptance(engine,viewport);
  if(!suite)for(const engine of engines)await homeStartAcceptance(engine);
  if(!suite)for(const engine of engines)await xShareAcceptance(engine);
  if(!suite)for(const engine of engines)await scoreQueueAcceptance(engine);
