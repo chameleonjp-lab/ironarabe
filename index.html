@@ -254,6 +254,8 @@
   .game-hint { font-size:11px; color:var(--muted); text-align:center; margin:7px 0 4px; line-height:1.45; }
   .game-footer { margin-top:auto; }
   .game-footer .btn { margin-top:5px; padding:10px; font-size:14px; }
+  #resultPngSave { margin: 4px auto 12px; text-align:center; color:#7fd7c4; font-weight:700; padding:12px; min-height:44px; }
+  #resultPngSave:not([hidden]) { display:block; }
   .result-head { text-align:center; margin:16px 0 12px; }
   .result-head .big-time { font-size:46px; font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:.02em; }
   .badge { display:inline-block; margin-top:10px; background:linear-gradient(90deg,var(--accent-2),var(--accent)); color:#201a10; font-weight:700; font-size:13px; padding:5px 14px; border-radius:999px; letter-spacing:.04em; }
@@ -433,6 +435,7 @@
     <button class="btn" id="againBtn" data-i18n="もう一度遊ぶ">もう一度遊ぶ</button>
       <button class="btn x-share" id="resultXShare" type="button" data-i18n="Xでシェアする">Xでシェア</button>
     </div>
+    <a id="resultPngSave" hidden download="ironarabe-result.png" >↓ PNG</a>
     <div class="card ranking-card" aria-label="ベストタイムランキング30位まで" data-i18n-attrs="aria-label">
       <div class="ranking-title"><h3 data-i18n="ベストタイムランキング">ベストタイムランキング</h3><span data-i18n="30位まで">30位まで</span></div>
       <div class="ranking-status" id="resultRankingStatus" aria-live="polite" data-i18n="読み込み中…">読み込み中…</div>
@@ -572,7 +575,7 @@
   function clearStorageNamespace(storage){try{const keys=[];for(let i=0;i<storage.length;i++){const key=storage.key(i);if(key&&key.startsWith(LOCAL_CACHE_PREFIX)&&key!==LS.playerName&&!PREFERENCE_KEYS.has(key)&&!key.startsWith(IronarabeGuests.GUEST_PENDING_PREFIX))keys.push(key);}keys.forEach(function(key){storage.removeItem(key);});}catch(e){}}
   function clearReplayCachePreserveName(){sound.stop();state.playId+=1;state.rankingRequestId+=1;state.rankingRows=[];clearPendingTimers();state.stage=null;state.tiles=[];state.solution=[];state.board=[];state.fixedSet=new Set();state.selectedIndex=null;state.operations=0;state.startTime=null;state.elapsedMs=0;state.cleared=false;state.clearPlayId=null;state.resultShownPlayId=null;state.submittedPlayId=null;state.guestStartId=null;state.guestCountStatus='pending';state.inputLocked=true;el.board.innerHTML='';el.resultRankingList.innerHTML='';setRankingState('idle','');resetNameRecord();clearToast('result');}
   function replay(){clearReplayCachePreserveName();returnHome();}
-  function setPhase(nextPhase){state.phase=nextPhase;document.body.dataset.phase=nextPhase;Object.keys(el.screens).forEach(k=>el.screens[k].classList.toggle('active',k===nextPhase));window.scrollTo(0,0);}
+  function setPhase(nextPhase){if(nextPhase!=='result'&&state.phase==='result')resetResultImage();state.phase=nextPhase;document.body.dataset.phase=nextPhase;Object.keys(el.screens).forEach(k=>el.screens[k].classList.toggle('active',k===nextPhase));window.scrollTo(0,0);}
   function clearCountdownTimers(){state.countdownTimerIds.forEach(id=>clearTimeout(id));state.countdownTimerIds=[];state.countdownToken+=1;el.startBtn.disabled=false;}
   function clearClearTimer(){if(state.clearTimerId!==null){clearTimeout(state.clearTimerId);state.clearTimerId=null;}}
   function clearSwapTimer(){if(state.swapTimerId!==null){clearTimeout(state.swapTimerId);state.swapTimerId=null;}Array.from(el.board.children).forEach(tile=>tile.classList.remove('swapping'));}
@@ -833,7 +836,7 @@
     openCompletion();
   }
   function onBoardTap(e){const target=e.target.closest('.tile');if(!target)return;const pos=parseInt(target.dataset.pos,10);if(!Number.isNaN(pos))selectTile(pos);}
-  function showResult(playId){if(playId!==state.playId||state.resultShownPlayId===playId)return;clearToast('home');hideCompletion();el.retireBtn.disabled=true;state.resultShownPlayId=playId;const score=elapsedMsToScore(state.elapsedMs);setMessage(el.resultTime,'{0}秒',()=>[formatScore(score)]);setMessage(el.resultOperations,'{0}回操作',()=>[formatNumber(state.operations)]);updateStageUi();refreshShareActions();setPhase('result');el.resultTime.focus({preventScroll:true});loadRankings(false);}
+  function showResult(playId){if(playId!==state.playId||state.resultShownPlayId===playId)return;clearToast('home');hideCompletion();el.retireBtn.disabled=true;state.resultShownPlayId=playId;const score=elapsedMsToScore(state.elapsedMs);setMessage(el.resultTime,'{0}秒',()=>[formatScore(score)]);setMessage(el.resultOperations,'{0}回操作',()=>[formatNumber(state.operations)]);updateStageUi();refreshShareActions();setPhase('result');prepareResultImage();el.resultTime.focus({preventScroll:true});loadRankings(false);}
   function retire(){if(state.phase!=='playing'||state.cleared||state.inputLocked||state.resultShownPlayId===state.playId)return;clearClearTimer();clearSwapTimer();returnHome();}
 
   const guestCounter=IronarabeGuests.createGuestPlayCounter({
@@ -860,7 +863,7 @@
   function resetNameRecord(){setMessage(el.nameRecordTitle,'登録名の記録');el.registeredOnly.forEach(row=>row.hidden=false);el.recordNameDisplay.removeAttribute('data-i18n');el.recordNameDisplay.textContent='--';setMessage(el.firstScoreDisplay,'{0}秒',['--.--']);setMessage(el.bestScoreDisplay,'{0}秒',['--.--']);setMessage(el.namePlayCountDisplay,'{0}回プレイ',['--']);setMessage(el.nameRecordStatus,'');el.nameRecordStatus.classList.remove('err');setMessage(el.bestBadge,'');el.bestBadge.style.display='none';}
   function setNameRecordPending(playerName){resetNameRecord();el.recordNameDisplay.textContent=playerName;setMessage(el.nameRecordStatus,'登録名の記録を取得中…');}
   function setNameRecordFailure(){setMessage(el.nameRecordStatus,'登録名の記録を取得できませんでした。');el.nameRecordStatus.classList.add('err');}
-  function applyNameRecord(record){if(!record)return;el.recordNameDisplay.textContent=record.result_display_name||state.playerName;setMessage(el.firstScoreDisplay,'{0}秒',()=>[formatScore(Number(record.result_first_score))]);setMessage(el.bestScoreDisplay,'{0}秒',()=>[formatScore(Number(record.result_best_score))]);setMessage(el.namePlayCountDisplay,'{0}回プレイ',()=>[formatNumber(Number(record.result_play_count)||0)]);setMessage(el.nameRecordStatus,'Supabaseに保存された登録名の記録です。');el.nameRecordStatus.classList.remove('err');let badge='';if(record.is_first_play)badge='登録名の初回記録';else if(record.is_new_best)badge='登録名のベスト更新！';setMessage(el.bestBadge,badge);el.bestBadge.style.display=badge?'inline-block':'none';}
+  function applyNameRecord(record){if(!record)return;el.recordNameDisplay.textContent=record.result_display_name||state.playerName;setMessage(el.firstScoreDisplay,'{0}秒',()=>[formatScore(Number(record.result_first_score))]);setMessage(el.bestScoreDisplay,'{0}秒',()=>[formatScore(Number(record.result_best_score))]);setMessage(el.namePlayCountDisplay,'{0}回プレイ',()=>[formatNumber(Number(record.result_play_count)||0)]);setMessage(el.nameRecordStatus,'Supabaseに保存された登録名の記録です。');el.nameRecordStatus.classList.remove('err');let badge='';if(record.is_first_play)badge='登録名の初回記録';else if(record.is_new_best)badge='登録名のベスト更新！';setMessage(el.bestBadge,badge);el.bestBadge.style.display=badge?'inline-block':'none';prepareResultImage();}
   function syncCurrentReceipt() {
     if (!state.cleared || state.scoreConfirmed || !state.scorePlay) return;
     const item = scoreQueue.get(state.scorePlay.id);
@@ -913,6 +916,86 @@
   function applyRankingRows(rows){state.rankingRows=rows;renderRankingList(el.resultRankingList,rows);if(rows.length===0)setRankingState('empty','まだランキング記録がありません。');else setRankingState('ready','');}
   function loadRankings(force){if(!isRankingConfigured()){setRankingState('error','ランキングは未設定です。');return Promise.resolve([]);}if(!force&&state.rankingRows.length){applyRankingRows(state.rankingRows);return Promise.resolve(state.rankingRows);}const requestId=++state.rankingRequestId;setRankingState('loading','ランキングを読み込み中…');return postRpc('get_best_score_ranking',{p_game_slug:GAME_SLUG,p_limit:RANKING_LIMIT},RANKING_FETCH_TIMEOUT_MS).then(function(data){if(requestId!==state.rankingRequestId)return [];const rows=normalizeRankingRows(data);applyRankingRows(rows);return rows;}).catch(function(){if(requestId!==state.rankingRequestId)return [];setRankingState('error','ランキングを読み込めませんでした。');return [];});}
 
+  let shareGeneration=0, shareImage=null, shareBusy=false;
+  const resultPngSave=document.getElementById('resultPngSave');
+  function resetResultImage(preserveBusy=false){
+    shareGeneration++;
+    if(shareImage?.url) URL.revokeObjectURL(shareImage.url);
+    shareImage=null;if(!preserveBusy)shareBusy=false;
+    resultPngSave.hidden=true;resultPngSave.removeAttribute('href');
+  }
+  function resultImageSnapshot(){
+    const get=e=>e.textContent.trim();
+    return {
+      title:t('イロナラベ'), time:get(el.resultTime), stage:get(el.resultStage), operations:get(el.resultOperations),
+      timeLabel:t('今回の記録'), stageLabel:t('ステージ'), operationLabel:t('操作回数'),
+      best:state.scoreConfirmed&&state.playerName?get(el.bestScoreDisplay):'',bestLabel:t('登録名のベスト記録'),
+      badge:el.bestBadge.style.display==='none'?'':get(el.bestBadge),
+      tiles:buildTiles(state.stage.challenge).map(tile=>tile.color)
+    };
+  }
+  function paintResultCard(data){
+    const c=document.createElement('canvas');c.width=1000;const extra=data.best?55:0;c.height=1130+extra;
+    const x=c.getContext('2d');if(!x)return null;
+    const round=(left,top,w,h,rad,fill,outline)=>{
+      x.beginPath();x.roundRect(left,top,w,h,rad);x.fillStyle=fill;x.fill();
+      if(outline){x.strokeStyle=outline;x.lineWidth=2;x.stroke();}
+    };
+    const gradient=(x0,y0,x1,y1,a,b)=>{const g=x.createLinearGradient(x0,y0,x1,y1);g.addColorStop(0,a);g.addColorStop(1,b);return g;};
+    const label=(s,cx,by,size,max,ink,weight=700,align='center')=>{
+      x.font=weight+' '+size+'px '+getComputedStyle(document.body).fontFamily;
+      x.textAlign=align;x.fillStyle=ink;x.fillText(s,cx,by,max);
+    };
+    x.fillStyle=gradient(0,0,1000,1130,'#181b31','#111220');x.fillRect(0,0,1000,c.height);
+    round(38,38,924,1054+extra,34,'#1c1e2b','#363b57');
+    const chip=36,gap=9,total=8*chip+7*gap;
+    data.tiles.filter((_,i)=>[0,3,6,28,34,56,59,62].includes(i)).forEach((v,i)=>round(500-total/2+i*(chip+gap),68,chip,13,6,v));
+    label(data.title,500,141,54,822,'#e7e9f2',850);
+    label(data.timeLabel,500,198,30,822,'#9aa0b8',650);
+    label(data.time,500,288,85,820,'#e7e9f2',850);
+    if(data.badge){round(239,316,522,53,27,gradient(239,0,761,0,'#f0b96a','#7fd7c4'));label(data.badge,500,351,30,462,'#201a10',820);}
+    round(104,396,792,128+extra,17,'#242739','#2f3350');
+    label(data.stageLabel,130,445,28,215,'#9aa0b8',650,'left');
+    label(data.stage,866,445,29,510,'#e7e9f2',810,'right');
+    x.fillStyle='#343951';x.fillRect(126,459,748,1);
+    label(data.operationLabel,130,496,28,240,'#9aa0b8',650,'left');
+    label(data.operations,866,496,33,480,'#e7e9f2',810,'right');
+    if(data.best){x.fillStyle='#343951';x.fillRect(126,511,748,1);label(data.bestLabel,130,554,28,370,'#9aa0b8',650,'left');label(data.best,866,554,32,354,'#f0b96a',810,'right');}
+    const tileSize=54,tileGap=3,boardWidth=7*tileSize+6*tileGap,boardHeight=9*tileSize+8*tileGap;
+    const bx=500-boardWidth/2,by=551+extra;
+    round(bx-8,by-8,boardWidth+16,boardHeight+16,13,'#11131e','#32374e');
+    data.tiles.forEach((v,i)=>round(bx+(i%7)*(tileSize+tileGap),by+Math.floor(i/7)*(tileSize+tileGap),tileSize,tileSize,4,v));
+    return c;
+  }
+  function prepareResultImage(){
+    if(state.phase!=='result'||!state.cleared||!state.stage)return;
+    resetResultImage(true);
+    const stamp=shareGeneration,play=state.playId,snapshot=resultImageSnapshot();
+    try {
+      paintResultCard(snapshot)?.toBlob(blob=>{
+        if(!blob||stamp!==shareGeneration||state.phase!=='result'||play!==state.playId)return;
+        let file=null;try{file=new File([blob],'ironarabe-result.png',{type:'image/png'});}catch(_){}
+        const url=URL.createObjectURL(blob);shareImage={url,file,play};
+        resultPngSave.href=url;resultPngSave.hidden=false;
+      },'image/png');
+    }catch(_){}
+  }
+  function handleResultShare(href,openText){
+    if(shareBusy)return;
+    const image=shareImage?.play===state.playId?shareImage:null;
+    const fallback=()=>{if(image?.url)resultPngSave.click();openText();};
+    const text=new URL(href).searchParams.get('text').replace(/\n[^\n]+$/, '');
+    const data={files:image?.file?[image.file]:[],text,url:GAME_URL};
+    let native=false;
+    try{native=!!image?.file&&typeof navigator.share==='function'&&navigator.canShare?.(data)===true;}catch(_){}
+    if(!native){fallback();return;}
+    shareBusy=true;
+    const play=state.playId;
+    const sameResult=()=>state.phase==='result'&&play===state.playId;
+    const fail=error=>{if(!sameResult())return;shareBusy=false;if(error?.name!=='AbortError')fallback();};
+    try{Promise.resolve(navigator.share(data)).then(()=>{if(sameResult())shareBusy=false;},fail);}catch(error){fail(error);}
+  }
+
   function xShareUrl(text){text=text.replace('\n'+GAME_URL,'\n#イロナラベ #ゲーム制作\n'+GAME_URL);const url=new URL('https://twitter.com/intent/tweet');url.searchParams.set('text',text);return url.href;}
   function refreshShareActions(){el.homeXShare.dataset.shareUrl=xShareUrl(t('イロナラベ\n色の流れを見ながら、7×9のタイルを正しい場所へ並べよう。\n{0}',[GAME_URL]));el.resultXShare.dataset.shareUrl=xShareUrl(t('イロナラベ\nSTAGE {0}「{1}」を{2}秒・操作{3}回でクリア！\n{4}',[stageShortLabel(state.stage),stageLongLabel(state.stage),formatElapsedMs(state.elapsedMs),formatNumber(state.operations),GAME_URL]));}
   function buildLogoChips(){STAGE_PALETTES.slice(0,2).flatMap(function(palette){return palette.corners;}).forEach(function(hex){const s=document.createElement('span');s.style.background=hex;el.logoChips.appendChild(s);});}
@@ -920,7 +1003,7 @@
 
   function updateCountdownValue(){const step=COUNTDOWN_STEPS[state.countdownStep];el.countdownValue.textContent=step==='START'?t('START'):formatNumber(Number(step));}
   function updateSoundButtons(){[el.homeSoundBtn,el.resultSoundBtn].forEach(function(button){setMessage(button,sound.isEnabled()?'効果音：ON':'効果音：OFF');button.setAttribute('aria-pressed',String(sound.isEnabled()));});}
-  function refreshLanguage(){setMessage(el.stageCountLabel,'全{0}ステージ',()=>[formatNumber(STAGES.length)]);setMessage(el.stageCountInstruction,'全{0}ステージから毎回1つが選ばれる',()=>[formatNumber(STAGES.length)]);i18n.applyTranslations();el.languageSelect.value=i18n.getLanguage();updateStageUi();refreshShareActions();updateCountdownValue();el.timeDisplay.textContent=formatElapsedMs(state.elapsedMs);el.operationDisplay.textContent=formatNumber(state.operations);renderRankingList(el.resultRankingList,state.rankingRows);updateSoundButtons();}
+  function refreshLanguage(){setMessage(el.stageCountLabel,'全{0}ステージ',()=>[formatNumber(STAGES.length)]);setMessage(el.stageCountInstruction,'全{0}ステージから毎回1つが選ばれる',()=>[formatNumber(STAGES.length)]);i18n.applyTranslations();el.languageSelect.value=i18n.getLanguage();updateStageUi();refreshShareActions();updateCountdownValue();el.timeDisplay.textContent=formatElapsedMs(state.elapsedMs);el.operationDisplay.textContent=formatNumber(state.operations);renderRankingList(el.resultRankingList,state.rankingRows);updateSoundButtons();prepareResultImage();}
   IronarabeI18n.SUPPORTED_LANGUAGES.forEach(function(language){const option=document.createElement('option');option.value=language.id;option.textContent=language.name;option.lang=language.id;el.languageSelect.appendChild(option);});
   el.languageSelect.addEventListener('change',function(){i18n.setLanguage(el.languageSelect.value);refreshLanguage();});
   [el.homeSoundBtn,el.resultSoundBtn].forEach(function(button){button.addEventListener('click',function(){sound.setEnabled(!sound.isEnabled());if(sound.isEnabled())sound.unlock();updateSoundButtons();});});
@@ -937,6 +1020,7 @@
       refreshShareActions();
       const href = button.dataset.shareUrl;
       const text = new URL(href).searchParams.get('text');
+      const openText=()=>{
       let popup;
       try {
         popup = window.open('', '_blank');
@@ -954,6 +1038,9 @@
         try { if (popup) popup.close(); } catch (_) {}
         window.prompt(t('共有文をコピー'), text);
       }
+      };
+      if(phase==='result'){handleResultShare(href,openText);return;}
+      openText();
     };
   }
   el.homeXShare.addEventListener('click', createShareAction(el.homeXShare, 'home'));
