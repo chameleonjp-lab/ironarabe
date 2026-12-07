@@ -457,3 +457,23 @@ test('queued current games report failed when an older request stops the drain',
  counter.record(VERSION);await counter.retry();counter.record(OTHER_VERSION);await counter.retry();
  assert.equal(events.filter(([id])=>id===SECOND_ID).at(-1)[1],'failed');assert.equal(storage.length,2);
 });
+
+test('terminal guest rejection is retained and cannot block the following start after reload', async () => {
+  for (const reason of ['required_input_missing','invalid_input','start_id_conflict','game_not_available','play_rate_limited']) {
+    const disk = new MemoryStorage([FIRST_ID, SECOND_ID].map(startId => [PREFIX + startId, JSON.stringify({startId,clientVersion:VERSION})]));
+    const calls = [];
+    const terminal = !['game_not_available','play_rate_limited'].includes(reason);
+    let recovered = false;
+    const send = async ({p_start_id:id}) => {
+      calls.push(id);
+      return id === FIRST_ID && !recovered ? {accepted:false,reason} : accepted(id);
+    };
+    await guests.createGuestPlayCounter({storage:disk,send}).retry();
+    assert.deepEqual(calls,terminal ? [FIRST_ID,SECOND_ID] : [FIRST_ID]);
+    assert.equal(JSON.parse(disk.getItem(PREFIX+FIRST_ID)).permanentFailure,terminal ? reason : undefined);
+    recovered = true;
+    await guests.createGuestPlayCounter({storage:disk,send}).retry();
+    assert.deepEqual(calls,terminal ? [FIRST_ID,SECOND_ID] : [FIRST_ID,FIRST_ID,SECOND_ID]);
+    assert.equal(disk.length,terminal ? 1 : 0);
+  }
+});
