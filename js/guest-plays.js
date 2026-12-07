@@ -46,6 +46,8 @@
       && response.client_version === row.clientVersion;
   }
 
+  const permanentReasons = new Set(['required_input_missing', 'invalid_input', 'start_id_conflict']);
+
   function createGuestPlayCounter({ storage, send, randomUUID, onChange } = {}) {
     if (storage === undefined) storage = attempt(() => root.localStorage);
     if (randomUUID === undefined) randomUUID = cryptographicUUID;
@@ -67,11 +69,14 @@
         if (!validUUID(startId) || seen.has(startId.toLowerCase())) continue;
         const saved = attempt(() => JSON.parse(storage.getItem(key)));
         if (!saved || typeof saved !== 'object' || Array.isArray(saved)
-          || Object.keys(saved).length !== 2 || saved.startId !== startId) continue;
+          || saved.startId !== startId) continue;
         const clientVersion = normalizeVersion(saved.clientVersion);
         if (clientVersion === null) continue;
-        pending.push({ startId, clientVersion });
+        const terminal = Object.keys(saved).length === 3 && permanentReasons.has(saved.permanentFailure);
+        if (!terminal && Object.keys(saved).length !== 2) continue;
         seen.add(startId.toLowerCase());
+        if (terminal) continue;
+        pending.push({ startId, clientVersion });
         added = true;
       }
       return added;
@@ -99,6 +104,14 @@
             notify(row, 'pending');
             try {
               const response = await send({ p_start_id: row.startId, p_game_slug: 'ironarabe', p_client_version: row.clientVersion });
+              if (response?.accepted === false && permanentReasons.has(response.reason)) {
+                pending.shift();
+                attempt(() => storage.setItem(GUEST_PENDING_PREFIX + row.startId, JSON.stringify({
+                  startId: row.startId, clientVersion: row.clientVersion, permanentFailure: response.reason
+                })));
+                notify(row, 'failed');
+                continue;
+              }
               if (!validAcknowledgement(response, row)) throw new Error('Invalid guest start acknowledgement');
             } catch (_) {
               notify(row, 'failed');
