@@ -22,3 +22,10 @@ test('storage denial and unknown keys do not stop translation',()=>{
  const i=load().createI18n({storage:{getItem(){throw Error('denied')},setItem(){throw Error('denied')}},navigatorObject:{language:'en-US'}});
  i.setLanguage('fr');assert.equal(i.t('遊び方'),'Comment jouer');assert.equal(i.t('unknown'),'unknown');
 });
+
+test('browser language reads the explicit script and skips malformed preference tags',()=>{
+ const {createI18n}=load();
+ for(const [tags,want] of [[["zh-Hans-CN-x-hant"],"zh-Hans"],[["zh-x-mo"],"zh-Hans"],[["zh-Hant-HK-x-hans"],"zh-Hant"],[["zh--HK","fr-CA"],"fr"],[["pt_BR"],"pt-BR"]]){
+   assert.equal(createI18n({storage:null,navigatorObject:{languages:tags}}).getLanguage(),want);
+ }
+});
