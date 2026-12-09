@@ -641,9 +641,13 @@
       }
       for (const [id, row] of waitForLabStarts) {
         try {
-          if (row.saved && localStorage.getItem(labStartPrefix + id) === null) {
-            waitForLabStarts.delete(id);
-            continue; // Another tab already took ownership or cleared its copy.
+          if (row.saved) {
+            const stored=localStorage.getItem(labStartPrefix + id);
+            if (stored === null) {
+              waitForLabStarts.delete(id);
+              continue; // Another tab already took ownership or cleared its copy.
+            }
+            if (stored !== row.raw) continue; // Do not overwrite a different saved receipt.
           }
         } catch (_) { /* If unavailable, pass the same ID, never a new one. */ }
         try {
@@ -660,7 +664,8 @@
   function recordLabStart() {
     if (location.origin !== labOfficialOrigin) return;
     const id = globalThis.crypto?.randomUUID?.(), time = Date.now();
-    if (!id || !Number.isSafeInteger(time) || time < 0) return;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id??"") ||
+        !Number.isSafeInteger(time) || time < 0) return;
     const row = {id, slug:"ironarabe", time};
     const key = labStartPrefix + id, raw = JSON.stringify(row);
     let saved = false;
@@ -669,7 +674,7 @@
       localStorage.setItem(key, raw);
       saved = localStorage.getItem(key) === raw;
     } catch (_) { /* Durable module handoff can still work if localStorage is denied. */ }
-    waitForLabStarts.set(id, {time,saved});
+    waitForLabStarts.set(id, {time,saved,raw});
     void flushCapturedLabStarts();
   }
   function restorePendingPlayStarts() {

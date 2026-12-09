@@ -74,3 +74,30 @@ test('when localStorage fails, pass the exact same receipt to the durable module
  h.ctx.begin(7);await tick();
  assert.deepEqual(calls,[['ironarabe',id,start,true]]);
 });
+
+test('a stale tab does not recreate a start already transferred by another tab',async()=>{
+ const disk=memory();
+ let release, entered, called=0;
+ const ready=new Promise(r=>entered=r), hold=new Promise(r=>release=r);
+ const h=harness({storage:disk,loadFixture:async()=>{entered();await hold;return supported(()=>{called++;return true;});}});
+ h.ctx.begin(7);
+ await ready;
+ assert.ok(disk.getItem(same));
+ disk.rows.delete(same);
+ release();await tick();
+ assert.equal(called,0);
+ assert.equal(disk.getItem(same),null);
+});
+test('an altered local receipt never overwrites a different time in the same key',async()=>{
+ const disk=memory(), calls=[];
+ let release, entered;
+ const ready=new Promise(r=>entered=r),hold=new Promise(r=>release=r);
+ const h=harness({storage:disk,loadFixture:async()=>{entered();await hold;return supported((...args)=>calls.push(args));}});
+ h.ctx.begin(7);
+ await ready;
+ const alternate=JSON.stringify({id,slug:'ironarabe',time:start+1});
+ disk.setItem(same,alternate);
+ release();await tick();
+ assert.deepEqual(calls,[]);
+ assert.equal(disk.getItem(same),alternate);
+});
