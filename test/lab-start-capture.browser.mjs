@@ -11,7 +11,9 @@ assert.equal(createHash('sha256').update(lab).digest('hex'),'987ae1e467983999223
 assert.equal(createHash('sha256').update(backup).digest('hex'),'b95c34eabd87197fe8a906b636b831086715a5c5a8b8b6f808cf239d44fef680');
 const root='https://chameleonjp-lab.github.io';
 const at=Date.parse('2026-12-09T14:59:59Z');
-const sent=[];
+const sent=[], guestSent=[];
+const guestCode=await readFile(new URL('../js/guest-plays.js',import.meta.url),'utf8');
+let guestDown=true;
 const client=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
 try {
  const c=await client.newContext({serviceWorkers:'block'});
@@ -25,12 +27,20 @@ try {
      return r.fulfill({body,contentType:'application/javascript'});
    }
    if(u.pathname==='/chameleonjp_lab/play-start-backup.mjs')return r.fulfill({body:backup,contentType:'application/javascript'});
+   if(u.pathname==='/fixture-guest.js')return r.fulfill({body:guestCode,contentType:'application/javascript'});
+   if(u.pathname==='/fixture-rpc/start_ironarabe_guest_play_v1'){
+     const p=r.request().postDataJSON();
+     guestSent.push(p);
+     if(guestDown)return r.fulfill({status:503,json:{accepted:false}});
+     return r.fulfill({json:{accepted:true,start_id:p.p_start_id,play_id:p.p_start_id,
+       game_slug:p.p_game_slug,client_version:p.p_client_version}});
+   }
    if(u.pathname==='/fixture-rpc/lab_record_play_start_v1'){
      sent.push(r.request().postDataJSON());return r.fulfill({json:true});
    }
-   if(u.pathname==='/ironarabe/')return r.fulfill({contentType:'text/html',body:`<!doctype html><script type="module">
+   if(u.pathname==='/ironarabe/')return r.fulfill({contentType:'text/html',body:`<!doctype html><script src="/fixture-guest.js"></script><script type="module">
      const flags=new URLSearchParams(location.search);
-     Date.now=()=>${at}+(flags.has('deny')?172800000:0)+(flags.has('later')?61000:0);
+     Date.now=()=>${at}+(flags.has('deny')?172800000:0)+(flags.has('later')?61000:0)+(flags.has('second')?259200000:0);
      if(flags.has('deny')){
        const original=Storage.prototype.setItem;
        Storage.prototype.setItem=function(k,v){
@@ -38,8 +48,14 @@ try {
          return original.call(this,k,v);
        };
      }
-     const state={playId:1,playerName:'Fixture'},el={retireBtn:{}};
-     const guestCounter={record(){throw Error('named game must not start anonymous counter')}};
+     const state={playId:1,playerName:flags.has('anonymous')?'':'Fixture'},el={retireBtn:{}};
+     function currentClientVersion(){return 'ironarabe-web-1.4.1-stagepack001-v2-ocean-r0';}
+     const guestCounter=flags.has('anonymous') ? IronarabeGuests.createGuestPlayCounter({
+       async send(payload){const res=await fetch('/fixture-rpc/start_ironarabe_guest_play_v1',{
+         method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)
+       }); if(!res.ok)throw Error(String(res.status)); return res.json();}
+     }) : {record(){throw Error('named game must not start anonymous counter')}};
+     window.retryGuest=()=>guestCounter.retry();
      function renderBoard(){} function setPhase(){} function tick(){}
      ${app}
      window.startTheFixture=()=>beginPlaying(1);
@@ -108,5 +124,28 @@ try {
  assert.deepEqual(await readBackup(last),[{id:'00000000-0000-4000-8000-000000000001',raw:'{incomplete'}],
   'the unreadable record remains and cannot block an independent valid receipt');
  assert.equal(sent.length,2);
- console.log('Chromium: failed asset and denied localStorage recovered with original UUID through real IndexedDB; no external traffic.');
+ await last.close();
+ blocked=true;
+ const anonymous=await c.newPage();await anonymous.goto(root+'/ironarabe/?anonymous&second');
+ await anonymous.waitForFunction(()=>window.startTheFixture);
+ await anonymous.evaluate(()=>startTheFixture());
+ for(let i=0;i<50&&!guestSent.length;i++)await new Promise(r=>setTimeout(r,30));
+ assert.equal(guestSent.length,1);
+ const guestId=guestSent[0].p_start_id;
+ const receiptPair=await anonymous.evaluate(id=>[
+   JSON.parse(localStorage.getItem('chameleonjp-lab:play-start:v1:'+id)),
+   JSON.parse(localStorage.getItem('ironarabe.guestPlay.v1.'+id))
+ ],guestId);
+ assert.equal(receiptPair[0].id,guestId);assert.equal(receiptPair[0].time,at+259200000);
+ assert.equal(receiptPair[1].startId,guestId);assert.equal(sent.length,2);
+ await anonymous.close();blocked=false;
+ const retry=await c.newPage();await retry.goto(root+'/ironarabe/?anonymous&second&later');
+ await retry.waitForFunction(()=>window.retryGuest);
+ for(let i=0;i<75&&sent.length<3;i++)await new Promise(r=>setTimeout(r,30));
+ assert.equal(guestSent.length,1,'the common path can finish while the guest receipt is still pending');
+ guestDown=false;await retry.evaluate(()=>retryGuest());
+ assert.equal(guestSent.length,2);assert.deepEqual(guestSent[1],guestSent[0]);
+ assert.deepEqual(sent.map(x=>x.p_play_id),[disk.id,saved.id,guestId]);
+ await retry.evaluate(()=>retryGuest());assert.equal(guestSent.length,2);
+ console.log('Chromium: both existing anonymous paths recovered the same UUID; lost asset, denied localStorage, and retry were isolated.');
 }finally{await client.close();}
