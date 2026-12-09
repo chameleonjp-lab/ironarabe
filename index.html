@@ -617,6 +617,51 @@
   const waitForLabStarts = new Map();
   const labStartPrefix = "chameleonjp-lab:play-start:v1:";
   const labOfficialOrigin = "https://chameleonjp-lab.github.io";
+  const labBackupDb = "ironarabe-pre-client-start-v1";
+  const labIdValid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  let scanningLabBackup;
+  const askLabBackup = request => new Promise((resolve,reject) => {
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error);
+  });
+  async function withLabBackup(create, mode, action) {
+    const api=globalThis.indexedDB;
+    if (!api) return null;
+    if (!create && typeof api.databases === "function" &&
+        !(await api.databases()).some(info=>info.name===labBackupDb)) return null;
+    const request=api.open(labBackupDb,1);
+    request.onupgradeneeded=()=>{
+      if (create) request.result.createObjectStore("starts");
+      else request.transaction.abort();
+    };
+    const db=await askLabBackup(request);
+    try {
+      const transaction=db.transaction("starts",mode);
+      const done=new Promise((resolve,reject)=>{
+        transaction.oncomplete=resolve;
+        transaction.onabort=()=>reject(transaction.error??new Error("start backup aborted"));
+      });
+      const value=Promise.resolve().then(()=>action(transaction.objectStore("starts"))).catch(error=>{
+        try { transaction.abort(); } catch (_) {}
+        throw error;
+      });
+      return (await Promise.all([value,done]))[0];
+    } finally { db.close(); }
+  }
+  function restoreLabBackup() {
+    if (scanningLabBackup) return scanningLabBackup;
+    scanningLabBackup=withLabBackup(false,"readonly",store=>askLabBackup(store.getAll())).then(rows=>{
+      for (const item of rows??[]) {
+        if (!item || typeof item.id!=="string" || !labIdValid.test(item.id) ||
+            typeof item.raw!=="string" || waitForLabStarts.has(item.id)) continue;
+        let row;
+        try { row=JSON.parse(item.raw); } catch (_) { continue; }
+        if (row?.id!==item.id || row.slug!=="ironarabe" || !Number.isSafeInteger(row.time) || row.time<0) continue;
+        waitForLabStarts.set(item.id,{time:row.time,saved:false,raw:item.raw,backup:Promise.resolve(true)});
+      }
+    }).catch(()=>{}).finally(()=>{scanningLabBackup=undefined;});
+    return scanningLabBackup;
+  }
   function loadPlayCounter() {
     if (playCounter) return playCounter;
     const attempt = playCounterAttempts;
@@ -640,6 +685,8 @@
         return;
       }
       for (const [id, row] of waitForLabStarts) {
+        const backedUp=await row.backup;
+        if (backedUp === "conflict") continue;
         try {
           if (row.saved) {
             const stored=localStorage.getItem(labStartPrefix + id);
@@ -655,7 +702,13 @@
           const ok = !row.saved && typeof receiver.durable === "function"
             ? await receiver.durable("ironarabe", args)
             : receiver("ironarabe", args);
-          if (ok === true) waitForLabStarts.delete(id);
+          if (ok === true) {
+            waitForLabStarts.delete(id);
+            if (backedUp) await withLabBackup(false,"readwrite",async store=>{
+              const current=await askLabBackup(store.get(id));
+              if (current?.raw===row.raw) await askLabBackup(store.delete(id));
+            });
+          }
         } catch (_) { /* Keep this receipt without blocking other starts. */ }
       }
     }).catch(() => {}).finally(() => { replayLabStarts = undefined; });
@@ -664,7 +717,7 @@
   function recordLabStart() {
     if (location.origin !== labOfficialOrigin) return;
     const id = globalThis.crypto?.randomUUID?.(), time = Date.now();
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id??"") ||
+    if (!labIdValid.test(id??"") ||
         !Number.isSafeInteger(time) || time < 0) return;
     const row = {id, slug:"ironarabe", time};
     const key = labStartPrefix + id, raw = JSON.stringify(row);
@@ -674,11 +727,19 @@
       localStorage.setItem(key, raw);
       saved = localStorage.getItem(key) === raw;
     } catch (_) { /* Durable module handoff can still work if localStorage is denied. */ }
-    waitForLabStarts.set(id, {time,saved,raw});
+    const backup=saved?undefined:withLabBackup(true,"readwrite",async store=>{
+      const prior=await askLabBackup(store.get(id));
+      if (prior) return prior.raw===raw ? true : "conflict";
+      await askLabBackup(store.add({id,raw},id));
+      return true;
+    }).catch(()=>false);
+    waitForLabStarts.set(id, {time,saved,raw,backup});
     void flushCapturedLabStarts();
   }
-  function restorePendingPlayStarts() {
-    if (navigator.onLine === false || location.origin !== labOfficialOrigin) return;
+  async function restorePendingPlayStarts() {
+    if (location.origin !== labOfficialOrigin) return;
+    await restoreLabBackup();
+    if (navigator.onLine === false) return;
     if (waitForLabStarts.size) return flushCapturedLabStarts();
     if (playCounter) return;
     try {

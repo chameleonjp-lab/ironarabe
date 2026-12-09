@@ -29,7 +29,15 @@ try {
      sent.push(r.request().postDataJSON());return r.fulfill({json:true});
    }
    if(u.pathname==='/ironarabe/')return r.fulfill({contentType:'text/html',body:`<!doctype html><script type="module">
-     Date.now=()=>${at}+(location.search?61000:0);
+     const flags=new URLSearchParams(location.search);
+     Date.now=()=>${at}+(flags.has('deny')?172800000:0)+(flags.has('later')?61000:0);
+     if(flags.has('deny')){
+       const original=Storage.prototype.setItem;
+       Storage.prototype.setItem=function(k,v){
+         if(k.startsWith('chameleonjp-lab:play-start')) throw new DOMException('denied','QuotaExceededError');
+         return original.call(this,k,v);
+       };
+     }
      const state={playId:1,playerName:'Fixture'},el={retireBtn:{}};
      const guestCounter={record(){throw Error('named game must not start anonymous counter')}};
      function renderBoard(){} function setPhase(){} function tick(){}
@@ -41,6 +49,7 @@ try {
  const first=await c.newPage();await first.goto(root+'/ironarabe/');await first.waitForFunction(()=>window.startTheFixture);
  let keys=await first.evaluate(()=>Object.keys(localStorage));
  assert.deepEqual(keys,[]);
+ assert.deepEqual(await first.evaluate(()=>indexedDB.databases()),[],'opening an empty home must not create a database');
  assert.equal(loads,0);
  await first.evaluate(()=>startTheFixture());await first.waitForFunction(()=>Object.keys(localStorage).some(k=>k.startsWith('chameleonjp-lab:play-start:v1:')));
  const disk=await first.evaluate(()=>{
@@ -60,5 +69,34 @@ try {
  await reopened.evaluate(()=>{window.dispatchEvent(new Event('online'));window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));});
  await new Promise(r=>setTimeout(r,250));
  assert.equal(sent.length,1);
- console.log('Chromium: unavailable shared script, original start preserved across close and reopened once; no guest or external traffic.');
+ await reopened.close();
+ blocked=true;
+ const both=await c.newPage();await both.goto(root+'/ironarabe/?deny');
+ await both.waitForFunction(()=>window.startTheFixture);
+ await both.evaluate(()=>startTheFixture());
+ const readBackup=p=>p.evaluate(async()=>{
+   const name='ironarabe-pre-client-start-v1';
+   if (!(await indexedDB.databases()).some(x=>x.name===name))return [];
+   return new Promise((ok,fail)=>{
+     const request=indexedDB.open(name);request.onerror=()=>fail(request.error);
+     request.onsuccess=()=>{const db=request.result,q=db.transaction('starts').objectStore('starts').getAll();
+       q.onsuccess=()=>{db.close();ok(q.result)};q.onerror=()=>{db.close();fail(q.error);};};
+   });
+ });
+ let rows=[];
+ for(let i=0;i<50&&!rows.length;i++){rows=await readBackup(both);await new Promise(r=>setTimeout(r,25));}
+ assert.equal(rows.length,1,'without localStorage or module, the game must use its own IndexedDB');
+ const saved=JSON.parse(rows[0].raw);assert.equal(saved.time,at+172800000);
+ assert.notEqual(saved.id,disk.id);
+ assert.equal(sent.length,1);
+ await both.close();
+ blocked=false;
+ const last=await c.newPage();await last.goto(root+'/ironarabe/?deny&later');
+ for(let i=0;i<70&&sent.length<2;i++)await new Promise(r=>setTimeout(r,60));
+ assert.deepEqual(sent.map(x=>x.p_play_id),[disk.id,saved.id]);
+ await last.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+ await new Promise(r=>setTimeout(r,200));
+ assert.deepEqual(await readBackup(last),[],'only the durably adopted game copy is removed');
+ assert.equal(sent.length,2);
+ console.log('Chromium: failed asset and denied localStorage recovered with original UUID through real IndexedDB; no external traffic.');
 }finally{await client.close();}
