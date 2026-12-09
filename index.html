@@ -613,6 +613,10 @@
   function preparePlay(){state.rankingRequestId+=1;state.rankingRows=[];sound.stop();stopTimer();clearPendingTimers();hideCompletion();el.retireBtn.disabled=true;initFixedSet();chooseNextStage();state.tiles=buildTiles(state.stage.challenge);const s=shuffledBoard();state.solution=s.solution;state.board=s.board;state.selectedIndex=null;state.operations=0;state.startTime=null;state.elapsedMs=0;state.cleared=false;state.playId+=1;state.clearPlayId=null;state.resultShownPlayId=null;state.inputLocked=true;state.submittedPlayId=null;state.guestStartId=null;state.guestCountStatus='pending';el.board.innerHTML='';el.operationDisplay.textContent=formatNumber(0);el.timeDisplay.textContent=formatNumber(0,2);resetNameRecord();updateRankingStatus('idle');state.scorePlay=scoreQueue.capture(state.playerName,currentClientVersion());document.getElementById('retryScore').hidden=true;return state.playId;}
   let playCounter;
   let playCounterAttempts = 0;
+  let replayLabStarts;
+  const waitForLabStarts = new Map();
+  const labStartPrefix = "chameleonjp-lab:play-start:v1:";
+  const labOfficialOrigin = "https://chameleonjp-lab.github.io";
   function loadPlayCounter() {
     if (playCounter) return playCounter;
     const attempt = playCounterAttempts;
@@ -624,8 +628,54 @@
       throw error;
     });
   }
+  function flushCapturedLabStarts() {
+    if (!waitForLabStarts.size || navigator.onLine === false || replayLabStarts) return replayLabStarts;
+    replayLabStarts = Promise.resolve().then(async () => {
+      const {recordPlayStart:receiver} = await loadPlayCounter();
+      // An older receiver may ignore the supplied UUID. Its own startup may
+      // still recover the legacy journal, but never call it with a second ID.
+      if (receiver?.batchOnlyProtocol !== 1) {
+        playCounter = undefined;
+        playCounterAttempts = Math.min(playCounterAttempts + 1, 3);
+        return;
+      }
+      for (const [id, row] of waitForLabStarts) {
+        try {
+          if (row.saved && localStorage.getItem(labStartPrefix + id) === null) {
+            waitForLabStarts.delete(id);
+            continue; // Another tab already took ownership or cleared its copy.
+          }
+        } catch (_) { /* If unavailable, pass the same ID, never a new one. */ }
+        try {
+          const args = {id, startedAt:row.time, legacyOwned:true};
+          const ok = !row.saved && typeof receiver.durable === "function"
+            ? await receiver.durable("ironarabe", args)
+            : receiver("ironarabe", args);
+          if (ok === true) waitForLabStarts.delete(id);
+        } catch (_) { /* Keep this receipt without blocking other starts. */ }
+      }
+    }).catch(() => {}).finally(() => { replayLabStarts = undefined; });
+    return replayLabStarts;
+  }
+  function recordLabStart() {
+    if (location.origin !== labOfficialOrigin) return;
+    const id = globalThis.crypto?.randomUUID?.(), time = Date.now();
+    if (!id || !Number.isSafeInteger(time) || time < 0) return;
+    const row = {id, slug:"ironarabe", time};
+    const key = labStartPrefix + id, raw = JSON.stringify(row);
+    let saved = false;
+    try {
+      if (localStorage.getItem(key) !== null) return;
+      localStorage.setItem(key, raw);
+      saved = localStorage.getItem(key) === raw;
+    } catch (_) { /* Durable module handoff can still work if localStorage is denied. */ }
+    waitForLabStarts.set(id, {time,saved});
+    void flushCapturedLabStarts();
+  }
   function restorePendingPlayStarts() {
-    if (playCounter || navigator.onLine === false || location.origin !== "https://chameleonjp-lab.github.io") return;
+    if (navigator.onLine === false || location.origin !== labOfficialOrigin) return;
+    if (waitForLabStarts.size) return flushCapturedLabStarts();
+    if (playCounter) return;
     try {
       const hasPending = localStorage.getItem("chameleonjp-lab:play-start-batch-used:v2") === "1"
         || Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).some((key) =>
@@ -637,12 +687,13 @@
   }
   restorePendingPlayStarts();
   window.addEventListener("online", restorePendingPlayStarts);
+  window.addEventListener("pageshow", event => { if (event.persisted) void restorePendingPlayStarts(); });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") restorePendingPlayStarts();
   });
 
   function beginPlaying(playId){if(playId!==state.playId)return;requestAnimationFrame(function(){if(playId!==state.playId)return;renderBoard();setPhase('playing');state.startTime=performance.now();
-    if (globalThis.location?.origin === "https://chameleonjp-lab.github.io") void loadPlayCounter().then(module => module.recordPlayStart("ironarabe")).catch(() => {});
+    recordLabStart();
     state.elapsedMs=0;state.inputLocked=false;el.retireBtn.disabled=false;state.rafId=requestAnimationFrame(tick);if(!state.playerName)state.guestStartId=guestCounter.record(currentClientVersion());if(!state.playerName&&!state.guestStartId)state.guestCountStatus='failed';});}
   function startCountdown(playId){if(state.phase!=='home')return;clearCountdownTimers();state.inputLocked=true;const token=state.countdownToken+1;state.countdownToken=token;el.startBtn.disabled=true;setPhase('countdown');state.countdownStep=0;updateCountdownValue();COUNTDOWN_STEPS.slice(1).forEach(function(step,idx){const id=setTimeout(function(){if(token!==state.countdownToken||playId!==state.playId)return;state.countdownStep=idx+1;updateCountdownValue();},COUNTDOWN_START_MS+COUNTDOWN_STEP_MS*(idx+1));state.countdownTimerIds.push(id);});const done=setTimeout(function(){if(token!==state.countdownToken||playId!==state.playId)return;state.countdownTimerIds=[];beginPlaying(playId);},COUNTDOWN_START_MS+COUNTDOWN_STEP_MS*COUNTDOWN_STEPS.length);state.countdownTimerIds.push(done);}
   function startGame(anonymous=false){if(state.phase!=='home'||el.startBtn.disabled)return;const v=validateName(anonymous?'':el.playerNameInput.value);if(!v.ok){setMessage(el.nameError,v.message);el.playerNameInput.focus();return;}setMessage(el.nameError,'');state.playerName=v.name;if(!anonymous){state.savedName=v.name;safeStorageSet(LS.playerName,v.name);}el.playerNameInput.blur();if(document.activeElement===el.playerNameInput)document.activeElement.blur();const playId=preparePlay();startCountdown(playId);}

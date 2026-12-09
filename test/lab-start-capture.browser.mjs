@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {createRequire} from 'node:module';
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE||'playwright');
+const index=await readFile(new URL('../index.html',import.meta.url),'utf8');
+const app=index.slice(index.indexOf('  let playCounter;'),index.indexOf('  function startCountdown('));
+const lab=await readFile(process.env.FIXTURE_LAB_PLAY_START,'utf8');
+const backup=await readFile(process.env.FIXTURE_LAB_PLAY_BACKUP,'utf8');
+assert.equal(createHash('sha256').update(lab).digest('hex'),'987ae1e467983999223a622865c4a8c4d2b36fce11c7df3a9d7641ee6eac21de');
+assert.equal(createHash('sha256').update(backup).digest('hex'),'b95c34eabd87197fe8a906b636b831086715a5c5a8b8b6f808cf239d44fef680');
+const root='https://chameleonjp-lab.github.io';
+const at=Date.parse('2026-12-09T14:59:59Z');
+const sent=[];
+const client=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
+try {
+ const c=await client.newContext({serviceWorkers:'block'});
+ let blocked=true, loads=0;
+ await c.route('**/*',r=>{
+   const u=new URL(r.request().url());
+   if(u.origin!==root)return r.abort();
+   if(u.pathname==='/chameleonjp_lab/play-start.js'){
+     loads++;if(blocked)return r.fulfill({status:503,body:'asset unavailable'});
+     const body=lab.replace(/const path = .*;/,"const path = '/fixture-rpc/';").replace(/const publishableKey = .*;/,"const publishableKey = 'fixture';");
+     return r.fulfill({body,contentType:'application/javascript'});
+   }
+   if(u.pathname==='/chameleonjp_lab/play-start-backup.mjs')return r.fulfill({body:backup,contentType:'application/javascript'});
+   if(u.pathname==='/fixture-rpc/lab_record_play_start_v1'){
+     sent.push(r.request().postDataJSON());return r.fulfill({json:true});
+   }
+   if(u.pathname==='/ironarabe/')return r.fulfill({contentType:'text/html',body:`<!doctype html><script type="module">
+     Date.now=()=>${at}+(location.search?61000:0);
+     const state={playId:1,playerName:'Fixture'},el={retireBtn:{}};
+     const guestCounter={record(){throw Error('named game must not start anonymous counter')}};
+     function renderBoard(){} function setPhase(){} function tick(){}
+     ${app}
+     window.startTheFixture=()=>beginPlaying(1);
+   </script>`});
+   return r.abort();
+ });
+ const first=await c.newPage();await first.goto(root+'/ironarabe/');await first.waitForFunction(()=>window.startTheFixture);
+ let keys=await first.evaluate(()=>Object.keys(localStorage));
+ assert.deepEqual(keys,[]);
+ assert.equal(loads,0);
+ await first.evaluate(()=>startTheFixture());await first.waitForFunction(()=>Object.keys(localStorage).some(k=>k.startsWith('chameleonjp-lab:play-start:v1:')));
+ const disk=await first.evaluate(()=>{
+   const key=Object.keys(localStorage).find(k=>k.startsWith('chameleonjp-lab:play-start:v1:'));
+   return JSON.parse(localStorage.getItem(key));
+ });
+ assert.equal(disk.slug,'ironarabe');
+ assert.equal(disk.time,at);
+ assert.equal(sent.length,0);
+ for(let i=0;i<30&&!loads;i++)await new Promise(r=>setTimeout(r,30));
+ assert.equal(loads,1);
+ await first.close();
+ blocked=false;
+ const reopened=await c.newPage();await reopened.goto(root+'/ironarabe/?later');
+ for(let i=0;i<50&&!sent.length;i++)await new Promise(r=>setTimeout(r,30));
+ assert.deepEqual(sent,[{p_play_id:disk.id,p_game_slug:'ironarabe'}]);
+ await reopened.evaluate(()=>{window.dispatchEvent(new Event('online'));window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));});
+ await new Promise(r=>setTimeout(r,250));
+ assert.equal(sent.length,1);
+ console.log('Chromium: unavailable shared script, original start preserved across close and reopened once; no guest or external traffic.');
+}finally{await client.close();}

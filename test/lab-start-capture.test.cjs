@@ -1,0 +1,76 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
+const {runInNewContext}=require('node:vm');
+const source=readFileSync(join(__dirname,'../index.html'),'utf8');
+const code=source.slice(source.indexOf('  let playCounter;'),source.indexOf('  function startCountdown('))
+ .replace('import(/* @vite-ignore */ url)','loadFixture(url)');
+const start=Date.parse('2026-12-09T14:59:59Z');
+const id='11111111-1111-4111-8111-111111111111';
+const same='chameleonjp-lab:play-start:v1:'+id;
+const tick=()=>new Promise(r=>setImmediate(r));
+function harness({storage,loadFixture,origin='https://chameleonjp-lab.github.io',online=true,playerName=''}){
+ const listen=new Map(),ctx={Date:{now:()=>start},location:{origin},navigator:{onLine:online},
+  window:{addEventListener:(k,f)=>listen.set(k,f)},document:{addEventListener(){},visibilityState:'visible'},
+  crypto:{randomUUID:()=>id},localStorage:storage,loadFixture,performance:{now:()=>10},renderBoard(){},
+  setPhase(){},sound:{},tick(){},requestAnimationFrame:f=>{if(f!==ctx.tick)f();return 1;},
+  state:{playId:7,playerName},el:{retireBtn:{}},guestCounter:{record:()=>{ctx.guestCalls++;return 'unchanged-guest';}},
+  currentClientVersion:()=>1,guestCalls:0};
+ runInNewContext(code+'\nthis.begin=beginPlaying;',ctx);
+ return {ctx,listen};
+}
+function memory(){
+ const rows=new Map();
+ return {rows,get length(){return rows.size;},key:i=>[...rows.keys()][i]??null,
+  getItem:k=>rows.get(k)??null,setItem:(k,v)=>rows.set(k,v)};
+}
+function supported(write){
+ Object.defineProperty(write,'batchOnlyProtocol',{value:1});
+ return {recordPlayStart:write};
+}
+test('a first failed module import never loses the asynchronously relayed start',async()=>{
+ const disk=memory(),calls=[];let failed=true;
+ const h=harness({storage:disk,loadFixture:async()=>{
+  if(failed){failed=false;throw Error('offline asset');}
+  return supported((slug,{id,startedAt,legacyOwned})=>{calls.push([slug,id,startedAt,legacyOwned]);return true;});
+ }});
+ h.ctx.begin(7);
+ assert.deepEqual(JSON.parse(disk.getItem(same)),{id,slug:'ironarabe',time:start});
+ await tick();
+ assert.equal(calls.length,0);
+ h.listen.get('pageshow')({persisted:true});
+ await tick();
+ assert.deepEqual(calls,[['ironarabe',id,start,true]]);
+ assert.equal(h.ctx.guestCalls,1);
+});
+test('a cold reopen loads the old shared journal even without a new play',async()=>{
+ const disk=memory();
+ const writer=harness({storage:disk,online:false,loadFixture:async()=>assert.fail('offline')});
+ writer.ctx.begin(7);
+ assert.deepEqual(JSON.parse(disk.getItem(same)),{id,slug:'ironarabe',time:start});
+ const reads=[];
+ harness({storage:disk,loadFixture:async()=>{reads.push(JSON.parse(disk.getItem(same)));return supported(()=>assert.fail('no new start'))}});
+ await tick();
+ assert.deepEqual(reads,[{id,slug:'ironarabe',time:start}]);
+});
+test('an old API cannot mint a different duplicate ID; named play does not use guest writer',async()=>{
+ const disk=memory();let oldCalls=0;
+ const h=harness({storage:disk,playerName:'Fixture',loadFixture:async()=>({recordPlayStart:()=>{oldCalls++;}})});
+ h.ctx.begin(7);await tick();
+ assert.equal(oldCalls,0);
+ assert.equal(h.ctx.guestCalls,0);
+ assert.deepEqual(JSON.parse(disk.getItem(same)),{id,slug:'ironarabe',time:start});
+});
+test('when localStorage fails, pass the exact same receipt to the durable module handoff',async()=>{
+ const disk=memory();disk.setItem=()=>{throw Error('denied');};
+ const calls=[];
+ const client=supported(()=>assert.fail('must use durable handoff'));
+ Object.defineProperty(client.recordPlayStart,'durable',{value:async(slug,{id,startedAt,legacyOwned})=>{
+  calls.push([slug,id,startedAt,legacyOwned]);return true;
+ }});
+ const h=harness({storage:disk,loadFixture:async()=>client});
+ h.ctx.begin(7);await tick();
+ assert.deepEqual(calls,[['ironarabe',id,start,true]]);
+});
