@@ -477,3 +477,41 @@ test('terminal guest rejection is retained and cannot block the following start 
     assert.equal(disk.length,terminal ? 1 : 0);
   }
 });
+
+test('reopen and a second play retain the old dedicated queue cooldown until automatic recovery',async()=>{
+ const storage=new MemoryStorage(),events=[],timers=new Map();let t=1000,key=0,n=0,healthy=false;
+ const host={navigator:{onLine:true},setTimeout(fn,delay){timers.set(++key,{fn,at:t+delay});return key;},clearTimeout(k){timers.delete(k);}};
+ const make=()=>guests.createGuestPlayCounter({storage,host,now:()=>t,randomUUID:()=>[FIRST_ID,SECOND_ID][n++],send:async payload=>{
+  events.push(payload);
+  if(!healthy)throw Error('503');
+  return {accepted:true,start_id:payload.p_start_id,play_id:PLAY_ID,game_slug:'ironarabe',client_version:payload.p_client_version,duplicate:false};
+ }});
+ const a=make();a.record(VERSION);await a.retry();
+ assert.equal(events.length,1);
+ assert.equal([...timers.values()][0]?.at,16000,'one delayed retry after an outage');
+ a.record(OTHER_VERSION);await a.retry({recover:true});assert.equal(events.length,1,'retry and a start cannot jump the deadline');
+ a.dispose();
+ const b=make();await b.retry();assert.equal(events.length,1,'reopening keeps the existing backoff');
+ const [first,wake]=[...timers][0];timers.delete(first);t=wake.at;wake.fn();await b.retry();
+ assert.equal(events.length,2);
+ assert.equal([...timers.values()][0]?.at,46000);
+ const [second,finish]=[...timers][0];healthy=true;timers.delete(second);t=finish.at;finish.fn();await b.retry();
+ assert.deepEqual(events.map(x=>[x.p_start_id,x.p_client_version]),[[FIRST_ID,VERSION],[FIRST_ID,VERSION],[FIRST_ID,VERSION],[SECOND_ID,OTHER_VERSION]]);
+ assert.equal(storage.length,0);
+ assert.equal(timers.size,0);
+});
+
+test('dedicated guest RPC reads numeric and HTTP-date Retry-After even on HTML responses', async()=>{
+  const source=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+  const begin=source.indexOf('  async function postRpc('),end=source.indexOf('  function updateRankingStatus',begin);
+  let response;
+  const time=Date.parse('2026-12-10T14:59:55Z');
+  const fake={Date:{now:()=>time,parse:Date.parse},isRankingConfigured:()=>true,getRpcUrl:()=>'/rpc',
+    RANKING_CONFIG:{publishableKey:'mock'},AbortController,setTimeout,clearTimeout,fetch:async()=>response};
+  vm.createContext(fake);
+  vm.runInContext(source.slice(begin,end)+';this.postRpc=postRpc;',fake);
+  for(const [status,value,delay] of [[429,'42',42000],[503,'Thu, 10 Dec 2026 15:01:00 GMT',65000],[429,'wrong',undefined]]){
+    response={status,ok:false,headers:{get:name=>(assert.equal(name,'Retry-After'),value)},text:async()=>'<html>unavailable</html>'};
+    await assert.rejects(fake.postRpc('start_ironarabe_guest_play_v1',{},8000),error=>error.retryAfterMs===delay);
+  }
+});
