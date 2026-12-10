@@ -244,7 +244,7 @@ async function guestRecoveryAcceptance(engine){
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('https://*.supabase.co/**',async route=>{
   assert.ok(route.request().url().endsWith('/start_ironarabe_guest_play_v1'),'guest recovery sends count-only RPCs');const payload=route.request().postDataJSON();calls.push(payload);
-  if(mode==='hold'){await new Promise(resolve=>{releaseFirst=resolve});await route.fulfill({status:503,headers:{'Retry-After':'42','Access-Control-Expose-Headers':'Retry-After'},contentType:'text/html',body:'<html>busy</html>'});}
+  if(mode==='hold'){await new Promise(resolve=>{releaseFirst=resolve});await route.fulfill({status:503,headers:{'Retry-After':'600','Access-Control-Expose-Headers':'Retry-After'},contentType:'text/html',body:'<html>busy</html>'});}
   else if(mode==='fail')await route.fulfill({status:503,json:{message:'offline'}});
   else await route.fulfill({json:{accepted:true,duplicate:true,start_id:payload.p_start_id,play_id:'00000000-0000-4000-8000-000000000001',game_slug:'ironarabe',client_version:payload.p_client_version}});
  });
@@ -253,7 +253,7 @@ async function guestRecoveryAcceptance(engine){
  const waitForBackoff=()=>page.waitForFunction(()=>JSON.parse(localStorage.getItem('ironarabe.guestPlay.retry.v1'))?.until>Date.now());
  try{
   await page.clock.install();await page.goto(`http://127.0.0.1:${server.address().port}/`);await start();assert.equal(calls.length,1);assert.ok(releaseFirst);
-  await page.evaluate(()=>window.dispatchEvent(new Event('online')));mode='ack';releaseFirst();await waitForBackoff();assert.ok(await deadline()>35000);await page.clock.fastForward(10000);assert.equal(calls.length,1,'Retry-After must prevent an immediate request');await page.clock.fastForward((await deadline())+100);await page.waitForFunction(()=>!Object.keys(localStorage).some(k=>k.startsWith('ironarabe.guestPlay.v1.')));
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));mode='ack';releaseFirst();await waitForBackoff();assert.ok(await deadline()>590000);await page.clock.fastForward(300000);assert.equal(calls.length,1,'Retry-After must prevent an immediate request');await page.clock.fastForward((await deadline())+100);await page.waitForFunction(()=>!Object.keys(localStorage).some(k=>k.startsWith('ironarabe.guestPlay.v1.')));
   assert.equal(calls.length,2);assert.deepEqual(calls[1],calls[0],'online race retries the original immutable ID/version');await page.tap('#retireBtn');
   mode='fail';const rejected=page.waitForResponse(r=>r.url().endsWith('/start_ironarabe_guest_play_v1')&&r.status()===503);await start();await rejected;assert.equal(calls.length,3);const pending=calls[2];
   assert.ok(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith('ironarabe.guestPlay.v1.'))));await waitForBackoff();mode='ack';await page.reload();assert.equal(calls.length,3,'reopen must not jump persisted cooldown');await page.clock.fastForward((await deadline())+100);await page.waitForFunction(()=>!Object.keys(localStorage).some(k=>k.startsWith('ironarabe.guestPlay.v1.')));assert.equal(calls.length,4);assert.deepEqual(calls[3],pending,'reload retries the previous start without inventing another play');assert.equal(await page.locator('body').getAttribute('data-phase'),'home');assert.deepEqual(errors,[]);

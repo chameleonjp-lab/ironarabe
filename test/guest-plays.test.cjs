@@ -515,3 +515,20 @@ test('dedicated guest RPC reads numeric and HTTP-date Retry-After even on HTML r
     await assert.rejects(fake.postRpc('start_ironarabe_guest_play_v1',{},8000),error=>error.retryAfterMs===delay);
   }
 });
+
+test('a server-directed ten minute delay survives reopening and is not capped by local backoff', async()=>{
+ const storage=new MemoryStorage(),calls=[],timers=new Map();let time=1000,n=0;
+ const host={navigator:{onLine:true},setTimeout(fn,delay){timers.set(++n,{fn,at:time+delay});return n;},clearTimeout(id){timers.delete(id);}};
+ const make=()=>guests.createGuestPlayCounter({storage,host,now:()=>time,randomUUID:()=>FIRST_ID,send:async payload=>{
+  calls.push(payload);
+  if(calls.length===1)throw Object.assign(Error('429'),{retryAfterMs:600000});
+  return {accepted:true,start_id:payload.p_start_id,play_id:PLAY_ID,game_slug:'ironarabe',client_version:payload.p_client_version};
+ }});
+ const first=make();first.record(VERSION);await first.retry();
+ assert.equal([...timers.values()][0]?.at,601000,'honor the server even beyond the local five-minute cap');
+ first.dispose();time+=300001;
+ const second=make();await second.retry();assert.equal(calls.length,1);
+ const [token,wake]=[...timers][0];
+ assert.equal(wake.at,601000);timers.delete(token);time=wake.at;wake.fn();await second.retry();
+ assert.deepEqual(calls.map(x=>x.p_start_id),[FIRST_ID,FIRST_ID]);assert.equal(timers.size,0);
+});

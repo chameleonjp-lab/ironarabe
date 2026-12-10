@@ -88,12 +88,12 @@
     let inFlight = null;
     let followUpRequested = false;
     let writes = Promise.resolve();
-    const retryKey='ironarabe.guestPlay.retry.v1', minDelay=15000, maxDelay=300000;
+    const retryKey='ironarabe.guestPlay.retry.v1', minDelay=15000, maxDelay=300000, maxServerDelay=86400000;
     let cooldown, timer, timerAt=0, disposed=false;
     function readCooldown() {
       const row=attempt(()=>JSON.parse(storage.getItem(retryKey)));
       const time=now();
-      return row && Number.isSafeInteger(row.until) && Math.abs(row.until-time)<=maxDelay &&
+      return row && Number.isSafeInteger(row.until) && Math.abs(row.until-time)<=maxServerDelay &&
         Number.isSafeInteger(row.delay) && row.delay>=minDelay && row.delay<=maxDelay ? row : undefined;
     }
     function currentCooldown() {
@@ -116,8 +116,10 @@
     function postpone(error) {
       const previous=currentCooldown();
       const recommended=Number.isFinite(error?.retryAfterMs)?Math.ceil(error.retryAfterMs):0;
-      const delay=Math.min(maxDelay,Math.max(recommended,previous?previous.delay*2:minDelay));
-      cooldown={until:Math.max(previous?.until??0,now()+delay),delay};
+      const delay=Math.min(maxDelay,previous?previous.delay*2:minDelay);
+      // The local backoff cap is not permission to retry early against the server.
+      const wait=Math.max(delay,Math.min(maxServerDelay,recommended));
+      cooldown={until:Math.max(previous?.until??0,now()+wait),delay};
       attempt(()=>storage.setItem(retryKey,JSON.stringify(cooldown)));
       scheduleRetry(cooldown.until);
     }
