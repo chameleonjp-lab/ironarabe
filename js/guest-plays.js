@@ -48,6 +48,38 @@
 
   const permanentReasons = new Set(['required_input_missing', 'invalid_input', 'start_id_conflict']);
 
+  const backupName = 'ironarabe-guest-start-backup-v1';
+
+  // Scope fallback to anonymous starts. The common receipt and ranking have their own stores.
+  async function backupAccess(mode, action, create = false) {
+    let db;
+    try {
+      const idb = root.indexedDB;
+      if (!idb) return;
+      if (!create && typeof idb.databases === 'function'
+          && !(await idb.databases()).some(entry => entry.name === backupName)) return;
+      db = await new Promise((resolve, reject) => {
+        const request = idb.open(backupName, 1);
+        let blocked = false;
+        request.onblocked = () => { blocked = true; reject(new Error('Guest backup database is blocked')); };
+        request.onupgradeneeded = () => {
+          if (!create) request.transaction.abort();
+          else request.result.createObjectStore('pending', {keyPath:'startId'});
+        };
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => { if (blocked) request.result.close(); else resolve(request.result); };
+      });
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction('pending', mode);
+        const request = action(transaction.objectStore('pending'));
+        transaction.oncomplete = () => resolve(request.result);
+        transaction.onabort = transaction.onerror = () => reject(transaction.error);
+      });
+    } catch {
+      // If both stores are unavailable the in-memory copy remains retryable in this tab.
+    } finally { db?.close(); }
+  }
+
   function createGuestPlayCounter({ storage, send, randomUUID, onChange } = {}) {
     if (storage === undefined) storage = attempt(() => root.localStorage);
     if (randomUUID === undefined) randomUUID = cryptographicUUID;
@@ -55,6 +87,29 @@
     const seen = new Set();
     let inFlight = null;
     let followUpRequested = false;
+    let writes = Promise.resolve();
+
+    function persist(row, terminal = false) {
+      const key = GUEST_PENDING_PREFIX + row.startId;
+      const json = JSON.stringify(row);
+      const local = attempt(() => { storage.setItem(key, json); return storage.getItem(key) === json; });
+      if (!local || terminal) writes = writes.then(() => backupAccess('readwrite', store => store.put(row), !local));
+    }
+
+    async function recoverBackup() {
+      const recovered = await backupAccess('readonly', store => store.getAll()) ?? [];
+      for (const row of recovered) {
+        if (!validUUID(row?.startId) || normalizeVersion(row.clientVersion) !== row.clientVersion) continue;
+        const id = row.startId.toLowerCase();
+        const terminal = Object.keys(row).length === 3 && permanentReasons.has(row.permanentFailure);
+        if (!terminal && Object.keys(row).length !== 2) continue;
+        const pos = pending.findIndex(item => item.startId.toLowerCase() === id);
+        if (pos >= 0 && (terminal || pending[pos].clientVersion !== row.clientVersion)) pending.splice(pos, 1);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        if (!terminal) pending.push(row);
+      }
+    }
 
     function mergeStored() {
       const keys = attempt(() => {
@@ -94,11 +149,12 @@
         if (merged || recover) followUpRequested = true;
         return inFlight;
       }
-      if (!pending.length) return Promise.resolve();
       followUpRequested = false;
       inFlight = Promise.resolve().then(async () => {
         let followedUp = false;
         try {
+          await writes;
+          await recoverBackup();
           while (pending.length) {
             const row = pending[0];
             notify(row, 'pending');
@@ -106,9 +162,8 @@
               const response = await send({ p_start_id: row.startId, p_game_slug: 'ironarabe', p_client_version: row.clientVersion });
               if (response?.accepted === false && permanentReasons.has(response.reason)) {
                 pending.shift();
-                attempt(() => storage.setItem(GUEST_PENDING_PREFIX + row.startId, JSON.stringify({
-                  startId: row.startId, clientVersion: row.clientVersion, permanentFailure: response.reason
-                })));
+                persist({startId: row.startId, clientVersion: row.clientVersion, permanentFailure: response.reason}, true);
+                await writes;
                 notify(row, 'failed');
                 continue;
               }
@@ -128,6 +183,7 @@
             }
             pending.shift();
             attempt(() => storage.removeItem(GUEST_PENDING_PREFIX + row.startId));
+            await backupAccess('readwrite', store => store.delete(row.startId));
             notify(row, 'success');
           }
         } finally {
@@ -149,7 +205,7 @@
       const row = { startId, clientVersion };
       pending.push(row);
       seen.add(startId);
-      attempt(() => storage.setItem(GUEST_PENDING_PREFIX + row.startId, JSON.stringify(row)));
+      persist({startId, clientVersion});
       if (inFlight) followUpRequested = true;
       notify(row, 'pending');
       void retry();
