@@ -39,6 +39,14 @@ const startTime=Date.parse('2026-12-11T14:59:59Z');
   assert.equal(early.localMarker,null);
   await first.close();
   const reopen=await ctx.newPage();
+  await reopen.addInitScript(()=>{
+   const backing=window.indexedDB;let up=false;
+   Object.defineProperty(window,'indexedDB',{configurable:true,get(){
+     if(!up)throw new DOMException('temporary indexedDB denial','SecurityError');
+     return backing;
+   }});
+   window.restoreCooldownAccess=()=>{up=true;};
+  });
   await reopen.goto(home);
   const outcome=await reopen.evaluate(async ({startTime,fixedId,acceptedId,version})=>{
    let time=startTime+120000;
@@ -48,6 +56,7 @@ const startTime=Date.parse('2026-12-11T14:59:59Z');
     requests.push(payload);return {accepted:true,start_id:fixedId,play_id:acceptedId,game_slug:'ironarabe',client_version:version};
    }});
    await count.retry({recover:true}); const afterOpen=requests.slice();
+   window.restoreCooldownAccess();
    time=startTime+599999;await count.retry({recover:true});const beforeDue=requests.slice();
    time=startTime+600000;await count.retry({recover:true});
    count.dispose();
