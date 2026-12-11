@@ -997,6 +997,7 @@
   function retire(){if(state.phase!=='playing'||state.cleared||state.inputLocked||state.resultShownPlayId===state.playId)return;clearClearTimer();clearSwapTimer();returnHome();}
 
   const guestCounter=IronarabeGuests.createGuestPlayCounter({
+    host: window,
     send:function(payload){return postRpc('start_ironarabe_guest_play_v1',payload,SCORE_SUBMIT_TIMEOUT_MS);},
     onChange:function(startId,status){if(startId!==state.guestStartId||state.playerName)return;state.guestCountStatus=status;if(state.cleared){updateGuestCountStatus();saveTabPlay();}}
   });
@@ -1010,6 +1011,13 @@
     const controller=new AbortController(),timeoutId=setTimeout(()=>controller.abort(),timeoutMs);
     try{
       const res=await fetch(getRpcUrl(name),{method:'POST',headers:{'Content-Type':'application/json','apikey':RANKING_CONFIG.publishableKey},body:JSON.stringify(payload),signal:controller.signal});
+      if(name==='start_ironarabe_guest_play_v1'&&(res.status===429||res.status===503)){
+        const value=res.headers.get('Retry-After')?.trim();
+        const millis=/^\d+$/.test(value||'')?Number(value)*1000:Date.parse(value||'')-Date.now();
+        const error=new Error('http '+res.status);
+        if(Number.isFinite(millis)&&millis>=0)error.retryAfterMs=millis;
+        throw error;
+      }
       const text=await res.text();let data=null;
       if(text){try{data=JSON.parse(text);}catch(e){throw new Error('invalid json');}}
       if(!res.ok){const error=new Error('http '+res.status);error.code=data?.code;throw error;}

@@ -80,7 +80,7 @@
     } finally { db?.close(); }
   }
 
-  function createGuestPlayCounter({ storage, send, randomUUID, onChange } = {}) {
+  function createGuestPlayCounter({ storage, send, randomUUID, onChange, host, now = () => Date.now() } = {}) {
     if (storage === undefined) storage = attempt(() => root.localStorage);
     if (randomUUID === undefined) randomUUID = cryptographicUUID;
     const pending = [];
@@ -88,6 +88,48 @@
     let inFlight = null;
     let followUpRequested = false;
     let writes = Promise.resolve();
+    const retryKey='ironarabe.guestPlay.retry.v1', minDelay=15000, maxDelay=300000, maxServerDelay=86400000;
+    let cooldown, timer, timerAt=0, disposed=false;
+    function readCooldown() {
+      const row=attempt(()=>JSON.parse(storage.getItem(retryKey)));
+      const time=now();
+      return row && Number.isSafeInteger(row.until) && Math.abs(row.until-time)<=maxServerDelay &&
+        Number.isSafeInteger(row.delay) && row.delay>=minDelay && row.delay<=maxDelay ? row : undefined;
+    }
+    function currentCooldown() {
+      const stored=readCooldown();
+      if(stored && (!cooldown || stored.until>=cooldown.until))cooldown=stored;
+      return cooldown;
+    }
+    function cancelTimer() {
+      if(timer!==undefined)host?.clearTimeout?.(timer);
+      timer=undefined; timerAt=0;
+    }
+    function scheduleRetry(until) {
+      if(!host || disposed || host.navigator?.onLine===false || timerAt===until)return;
+      cancelTimer();
+      timerAt=until;
+      timer=host.setTimeout(()=>{
+        timer=undefined; timerAt=0; void retry();
+      },Math.max(1,until-now()));
+    }
+    function postpone(error) {
+      const previous=currentCooldown();
+      const recommended=Number.isFinite(error?.retryAfterMs)?Math.ceil(error.retryAfterMs):0;
+      const delay=Math.min(maxDelay,previous?previous.delay*2:minDelay);
+      // The local backoff cap is not permission to retry early against the server.
+      const wait=Math.max(delay,Math.min(maxServerDelay,recommended));
+      cooldown={until:Math.max(previous?.until??0,now()+wait),delay};
+      attempt(()=>storage.setItem(retryKey,JSON.stringify(cooldown)));
+      scheduleRetry(cooldown.until);
+    }
+    function clearAcknowledgedDelay(observed) {
+      if(!host||!observed)return;
+      const stored=readCooldown();
+      if(stored?.until===observed.until && stored.delay===observed.delay)
+        attempt(()=>storage.removeItem(retryKey));
+      if(cooldown===observed || cooldown?.until===observed.until)cooldown=undefined;
+    }
 
     function persist(row, terminal = false) {
       const key = GUEST_PENDING_PREFIX + row.startId;
@@ -144,6 +186,7 @@
     }
 
     function retry({ recover = false } = {}) {
+      if(disposed || host?.navigator?.onLine===false)return Promise.resolve();
       const merged = mergeStored();
       if (inFlight) {
         if (merged || recover) followUpRequested = true;
@@ -156,6 +199,10 @@
           await writes;
           await recoverBackup();
           while (pending.length) {
+            if(disposed || host?.navigator?.onLine===false)return;
+            const observed=host?currentCooldown():undefined;
+            if(observed?.until>now()){scheduleRetry(observed.until);return;}
+            cancelTimer();
             const row = pending[0];
             notify(row, 'pending');
             try {
@@ -165,11 +212,13 @@
                 persist({startId: row.startId, clientVersion: row.clientVersion, permanentFailure: response.reason}, true);
                 await writes;
                 notify(row, 'failed');
+                clearAcknowledgedDelay(observed);
                 continue;
               }
               if (!validAcknowledgement(response, row)) throw new Error('Invalid guest start acknowledgement');
-            } catch (_) {
+            } catch (error) {
               notify(row, 'failed');
+              if(host){postpone(error);for(const waiting of pending)notify(waiting,'failed');return;}
               // A newly queued game can request one follow-up, never an offline loop.
               if (!followedUp && followUpRequested) {
                 followedUp = true;
@@ -181,6 +230,7 @@
               for (const waiting of pending) notify(waiting, 'failed');
               return;
             }
+            clearAcknowledgedDelay(observed);
             pending.shift();
             attempt(() => storage.removeItem(GUEST_PENDING_PREFIX + row.startId));
             await backupAccess('readwrite', store => store.delete(row.startId));
@@ -195,6 +245,7 @@
     }
 
     function record(clientVersion) {
+      if(disposed)return null;
       clientVersion = normalizeVersion(clientVersion);
       if (clientVersion === null) return null;
       mergeStored();
@@ -212,7 +263,7 @@
       return row.startId;
     }
 
-    return { record, retry };
+    return { record, retry, dispose(){disposed=true;cancelTimer();} };
   }
 
   return { createGuestPlayCounter, GUEST_PENDING_PREFIX };
