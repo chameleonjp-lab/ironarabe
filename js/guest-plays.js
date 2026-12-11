@@ -51,31 +51,39 @@
   const backupName = 'ironarabe-guest-start-backup-v1';
 
   // Scope fallback to anonymous starts. The common receipt and ranking have their own stores.
-  async function backupAccess(mode, action, create = false) {
+  async function backupAccess(mode, action, create = false, strict = false) {
     let db;
     try {
       const idb = root.indexedDB;
-      if (!idb) return;
-      if (!create && typeof idb.databases === 'function'
-          && !(await idb.databases()).some(entry => entry.name === backupName)) return;
+      if (!idb) {
+        if (strict && 'indexedDB' in root) throw Error('Guest backup unreadable');
+        return;
+      }
+      if (!create && typeof idb.databases === 'function') {
+        let databases;
+        try { databases=await idb.databases(); } catch { /* Probe the exact name instead. */ }
+        if (databases && !databases.some(entry => entry.name === backupName)) return;
+      }
       db = await new Promise((resolve, reject) => {
         const request = idb.open(backupName, 1);
-        let blocked = false;
+        let blocked = false, absent = false;
         request.onblocked = () => { blocked = true; reject(new Error('Guest backup database is blocked')); };
-        request.onupgradeneeded = () => {
-          if (!create) request.transaction.abort();
+        request.onupgradeneeded = event => {
+          if (!create) { absent=event.oldVersion===0;request.transaction.abort(); }
           else request.result.createObjectStore('pending', {keyPath:'startId'});
         };
-        request.onerror = () => reject(request.error);
+        request.onerror = () => absent ? resolve(null) : reject(request.error);
         request.onsuccess = () => { if (blocked) request.result.close(); else resolve(request.result); };
       });
+      if (!db) return;
       return await new Promise((resolve, reject) => {
         const transaction = db.transaction('pending', mode);
         const request = action(transaction.objectStore('pending'));
         transaction.oncomplete = () => resolve(request.result);
         transaction.onabort = transaction.onerror = () => reject(transaction.error);
       });
-    } catch {
+    } catch (error) {
+      if (strict) throw error;
       // If both stores are unavailable the in-memory copy remains retryable in this tab.
     } finally { db?.close(); }
   }
@@ -89,7 +97,7 @@
     let followUpRequested = false;
     let writes = Promise.resolve();
     const retryKey='ironarabe.guestPlay.retry.v1', minDelay=15000, maxDelay=300000, maxServerDelay=86400000;
-    let cooldown, timer, timerAt=0, disposed=false;
+    let cooldown, timer, timerAt=0, backupRetryAt=0, scanFails=0, disposed=false;
     function checkedCooldown(row) {
       const time=now();
       return row && Number.isSafeInteger(row.until) && Math.abs(row.until-time)<=maxServerDelay &&
@@ -151,7 +159,7 @@
     }
 
     async function recoverBackup() {
-      const recovered = await backupAccess('readonly', store => store.getAll()) ?? [];
+      const recovered = await backupAccess('readonly', store => store.getAll(), false, true) ?? [];
       for (const row of recovered) {
         if (row?.startId===retryKey) {
           const saved=checkedCooldown(row.cooldown);
@@ -214,7 +222,16 @@
         let followedUp = false;
         try {
           await writes;
-          await recoverBackup();
+          if (now()<backupRetryAt) { scheduleRetry(backupRetryAt); return; }
+          try { await recoverBackup(); }
+          catch {
+            const delays=[15_000,30_000,60_000];
+            backupRetryAt=now()+delays[scanFails];
+            scanFails=Math.min(scanFails+1,delays.length-1);
+            scheduleRetry(backupRetryAt);
+            return;
+          }
+          backupRetryAt=0;scanFails=0;
           while (pending.length) {
             if(disposed || host?.navigator?.onLine===false)return;
             const observed=host?currentCooldown():undefined;
