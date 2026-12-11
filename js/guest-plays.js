@@ -51,31 +51,39 @@
   const backupName = 'ironarabe-guest-start-backup-v1';
 
   // Scope fallback to anonymous starts. The common receipt and ranking have their own stores.
-  async function backupAccess(mode, action, create = false) {
+  async function backupAccess(mode, action, create = false, strict = false) {
     let db;
     try {
       const idb = root.indexedDB;
-      if (!idb) return;
-      if (!create && typeof idb.databases === 'function'
-          && !(await idb.databases()).some(entry => entry.name === backupName)) return;
+      if (!idb) {
+        if (strict && 'indexedDB' in root) throw Error('Guest backup unreadable');
+        return;
+      }
+      if (!create && typeof idb.databases === 'function') {
+        let databases;
+        try { databases=await idb.databases(); } catch { /* Probe the exact name instead. */ }
+        if (databases && !databases.some(entry => entry.name === backupName)) return;
+      }
       db = await new Promise((resolve, reject) => {
         const request = idb.open(backupName, 1);
-        let blocked = false;
+        let blocked = false, absent = false;
         request.onblocked = () => { blocked = true; reject(new Error('Guest backup database is blocked')); };
-        request.onupgradeneeded = () => {
-          if (!create) request.transaction.abort();
+        request.onupgradeneeded = event => {
+          if (!create) { absent=event.oldVersion===0;request.transaction.abort(); }
           else request.result.createObjectStore('pending', {keyPath:'startId'});
         };
-        request.onerror = () => reject(request.error);
+        request.onerror = () => absent ? resolve(null) : reject(request.error);
         request.onsuccess = () => { if (blocked) request.result.close(); else resolve(request.result); };
       });
+      if (!db) return;
       return await new Promise((resolve, reject) => {
         const transaction = db.transaction('pending', mode);
         const request = action(transaction.objectStore('pending'));
         transaction.oncomplete = () => resolve(request.result);
         transaction.onabort = transaction.onerror = () => reject(transaction.error);
       });
-    } catch {
+    } catch (error) {
+      if (strict) throw error;
       // If both stores are unavailable the in-memory copy remains retryable in this tab.
     } finally { db?.close(); }
   }
@@ -89,12 +97,14 @@
     let followUpRequested = false;
     let writes = Promise.resolve();
     const retryKey='ironarabe.guestPlay.retry.v1', minDelay=15000, maxDelay=300000, maxServerDelay=86400000;
-    let cooldown, timer, timerAt=0, disposed=false;
-    function readCooldown() {
-      const row=attempt(()=>JSON.parse(storage.getItem(retryKey)));
+    let cooldown, timer, timerAt=0, backupRetryAt=0, scanFails=0, disposed=false;
+    function checkedCooldown(row) {
       const time=now();
       return row && Number.isSafeInteger(row.until) && Math.abs(row.until-time)<=maxServerDelay &&
         Number.isSafeInteger(row.delay) && row.delay>=minDelay && row.delay<=maxDelay ? row : undefined;
+    }
+    function readCooldown() {
+      return checkedCooldown(attempt(()=>JSON.parse(storage.getItem(retryKey))));
     }
     function currentCooldown() {
       const stored=readCooldown();
@@ -113,7 +123,7 @@
         timer=undefined; timerAt=0; void retry();
       },Math.max(1,until-now()));
     }
-    function postpone(error) {
+    async function postpone(error) {
       const previous=currentCooldown();
       const recommended=Number.isFinite(error?.retryAfterMs)?Math.ceil(error.retryAfterMs):0;
       const delay=Math.min(maxDelay,previous?previous.delay*2:minDelay);
@@ -122,6 +132,16 @@
       cooldown={until:Math.max(previous?.until??0,now()+wait),delay};
       attempt(()=>storage.setItem(retryKey,JSON.stringify(cooldown)));
       scheduleRetry(cooldown.until);
+      const saved=cooldown;
+      // Keep the greatest confirmed hold when two tabs see different HTTP waits.
+      await backupAccess('readwrite',store=>{
+        const previous=store.get(retryKey);
+        previous.onsuccess=()=>{
+          const prior=checkedCooldown(previous.result?.cooldown);
+          if(!prior||prior.until<saved.until)store.put({startId:retryKey,cooldown:saved});
+        };
+        return previous;
+      },true);
     }
     function clearAcknowledgedDelay(observed) {
       if(!host||!observed)return;
@@ -139,8 +159,13 @@
     }
 
     async function recoverBackup() {
-      const recovered = await backupAccess('readonly', store => store.getAll()) ?? [];
+      const recovered = await backupAccess('readonly', store => store.getAll(), false, true) ?? [];
       for (const row of recovered) {
+        if (row?.startId===retryKey) {
+          const saved=checkedCooldown(row.cooldown);
+          if(saved&&(!cooldown||saved.until>cooldown.until))cooldown=saved;
+          continue;
+        }
         if (!validUUID(row?.startId) || normalizeVersion(row.clientVersion) !== row.clientVersion) continue;
         const id = row.startId.toLowerCase();
         const terminal = Object.keys(row).length === 3 && permanentReasons.has(row.permanentFailure);
@@ -197,7 +222,16 @@
         let followedUp = false;
         try {
           await writes;
-          await recoverBackup();
+          if (now()<backupRetryAt) { scheduleRetry(backupRetryAt); return; }
+          try { await recoverBackup(); }
+          catch {
+            const delays=[15_000,30_000,60_000];
+            backupRetryAt=now()+delays[scanFails];
+            scanFails=Math.min(scanFails+1,delays.length-1);
+            scheduleRetry(backupRetryAt);
+            return;
+          }
+          backupRetryAt=0;scanFails=0;
           while (pending.length) {
             if(disposed || host?.navigator?.onLine===false)return;
             const observed=host?currentCooldown():undefined;
@@ -218,7 +252,7 @@
               if (!validAcknowledgement(response, row)) throw new Error('Invalid guest start acknowledgement');
             } catch (error) {
               notify(row, 'failed');
-              if(host){postpone(error);for(const waiting of pending)notify(waiting,'failed');return;}
+              if(host){await postpone(error);for(const waiting of pending)notify(waiting,'failed');return;}
               // A newly queued game can request one follow-up, never an offline loop.
               if (!followedUp && followUpRequested) {
                 followedUp = true;

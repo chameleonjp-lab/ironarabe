@@ -4,7 +4,7 @@
   "version": "1.6.2",
   "scripts": {
     "test": "node tools/verify-all.cjs && node --test --test-isolation=none test/*.test.cjs",
-    "test:browser": "node test/browser.cjs",
+    "test:browser": "node test/browser.cjs && node test/guest-play-cooldown.browser.cjs",
     "build": "node tools/prepare-github-pages.cjs"
   },
   "devDependencies": { "playwright": "1.62.1" },
