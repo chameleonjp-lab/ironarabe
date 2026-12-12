@@ -48,7 +48,8 @@ try {
          if(!window.allowLabBackup)throw new DOMException('fixture blocked db factory','SecurityError');
          return native;
        }});
-       Object.defineProperty(globalThis.crypto,'randomUUID',{value:()=> 'abd2f401-2fc0-4a01-9467-33aa68feed1c'});
+       Object.defineProperty(globalThis.crypto,'randomUUID',{value:()=>flags.get('offlineStore')==='backup'
+         ? 'aac347b5-37a9-4c17-a1f8-09b6e4ad1230' : 'abd2f401-2fc0-4a01-9467-33aa68feed1c'});
      }
      if(flags.has('deny') || flags.has('denyGuest')){
        const original=Storage.prototype.setItem;
@@ -215,4 +216,28 @@ try {
  assert.equal(await stillOffline.evaluate(key=>JSON.parse(localStorage.getItem(key))?.time,key),at+172800000);
  assert.deepEqual([loads,sent.length,guestSent.length],[preloads,presends,preguest]);
  await stillOffline.close();
+
+ const dbOnly=await c.newPage();
+ await dbOnly.goto(root+'/ironarabe/?offlineStore=backup&deny');
+ await dbOnly.waitForFunction(()=>window.startTheFixture);
+ const backupOnlyId='aac347b5-37a9-4c17-a1f8-09b6e4ad1230';
+ await dbOnly.evaluate(async()=>{window.startTheFixture();await new Promise(requestAnimationFrame);});
+ await dbOnly.evaluate(()=>{window.allowLabBackup=true;Date.now=()=>0;});
+ let recovered=[];
+ for(let i=0;i<80&&!recovered.length;i++){
+  recovered=(await readBackup(dbOnly)).filter(row=>row.id===backupOnlyId);
+  if(!recovered.length)await new Promise(r=>setTimeout(r,50));
+ }
+ assert.equal(recovered.length,1,'without LocalStorage, retry until the actual backup transaction commits');
+ assert.equal(await dbOnly.evaluate(id=>localStorage.getItem('chameleonjp-lab:play-start:v1:'+id),backupOnlyId),null);
+ await dbOnly.close();
+ const backupReopen=await c.newPage();
+ await backupReopen.goto(root+'/ironarabe/?offlineStore=backup&deny&later');
+ await backupReopen.waitForFunction(()=>window.startTheFixture);
+ await backupReopen.evaluate(()=>{window.allowLabBackup=true;});
+ const afterReopen=(await readBackup(backupReopen)).filter(row=>row.id===backupOnlyId);
+ assert.deepEqual(afterReopen.map(row=>JSON.parse(row.raw)),
+  [{id:backupOnlyId,slug:'ironarabe',time:at+172800000}]);
+ assert.deepEqual([loads,sent.length,guestSent.length],[preloads,presends,preguest]);
+ await backupReopen.close();
 }finally{await client.close();}
