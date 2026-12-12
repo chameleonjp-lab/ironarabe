@@ -329,8 +329,21 @@ async function homeStartAcceptance(engine){
  }finally{await context.close();await browser.close();}
 }
 let visibilityDiagnosticSequence=0;
+class ShareVisibilityFault extends Error{
+ constructor(selector,reason){super(selector+' '+reason);this.selector=selector;this.reason=reason;}
+}
+async function requireShareVisibilityFault(check,selector,reason){
+ try{await check();}
+ catch(error){
+  if(error instanceof ShareVisibilityFault&&error.selector===selector&&error.reason===reason)return;
+  throw error;
+ }
+ assert.fail(selector+' did not report '+reason);
+}
 async function visibleShareAction(page,selector){
- const e=page.locator(selector);assert.equal(await e.isVisible(),true);await e.scrollIntoViewIfNeeded();
+ const e=page.locator(selector);
+ if(!await e.isVisible())throw new ShareVisibilityFault(selector,'not-visible');
+ await e.scrollIntoViewIfNeeded();
  const a=await e.evaluate(el=>{
   const r=el.getBoundingClientRect(),epsilon=1;let opacity=1,unclipped=true;const ancestors=[];
   for(let n=el;n;n=n.parentElement){
@@ -343,15 +356,48 @@ async function visibleShareAction(page,selector){
   return{rect:{x:r.x,y:r.y,w:r.width,h:r.height},ancestors,w:r.width,h:r.height,opacity,unclipped,viewport:r.left>=-epsilon&&r.top>=-epsilon&&r.right<=innerWidth+epsilon&&r.bottom<=innerHeight+epsilon,hit:hit===el||el.contains(hit),pointer:getComputedStyle(el).pointerEvents};
  });
  if(!a.unclipped||!a.viewport){console.error('VISIBILITY_DIAGNOSTIC',JSON.stringify({selector,metrics:a}));fs.mkdirSync(path.join(root,'test-artifacts'),{recursive:true});await page.screenshot({path:path.join(root,'test-artifacts',`visibility-failure-${page.context().browser().browserType().name()}-${await page.locator('body').getAttribute('data-phase')}-${++visibilityDiagnosticSequence}.png`),fullPage:true});}
- assert.ok(a.w>=44&&a.h>=44,selector+' target');assert.ok(a.opacity>0);assert.ok(a.viewport,selector+' full rect inside viewport');assert.ok(a.unclipped,selector+' full rect inside overflow ancestors');assert.notEqual(a.pointer,'none');assert.equal(a.hit,true);
+ assert.ok(a.w>=44&&a.h>=44,selector+' target');if(!(a.opacity>0))throw new ShareVisibilityFault(selector,'zero-effective-opacity');assert.ok(a.viewport,selector+' full rect inside viewport');assert.ok(a.unclipped,selector+' full rect inside overflow ancestors');assert.notEqual(a.pointer,'none');assert.equal(a.hit,true);
 }
 async function adversarialShareVisibility(page,phase,engine){
  const selector=phase==='home'?'#homeXShare':'#resultXShare',ranking=phase==='home'?'#homeLabLink':'#resultLabLink',action=page.locator(selector);
+ const probeError=Error('unrelated browser/scroll exception');
+ await assert.rejects(()=>requireShareVisibilityFault(async()=>{throw probeError;},selector,'zero-effective-opacity'),error=>error===probeError);
  // Synthetic environmental faults show the limit of a clean CI, not the user's cause.
  const style=await page.addStyleTag({content:selector+' {display:none !important;}'});
  assert.equal(await action.count(),1);await assert.rejects(()=>visibleShareAction(page,selector));await visibleShareAction(page,ranking);
  fs.mkdirSync(path.join(root,'test-artifacts'),{recursive:true});await page.screenshot({path:path.join(root,'test-artifacts',`${engine.name()}-${phase}-synthetic-action-hidden.png`),fullPage:true});await style.evaluate(e=>e.remove());await visibleShareAction(page,selector);
- for(const [property,value]of [['display','none'],['opacity','0']]){await action.evaluate((e,[p,v])=>e.parentElement.style.setProperty(p,v),[property,value]);await assert.rejects(()=>visibleShareAction(page,selector));await action.evaluate((e,p)=>e.parentElement.style.removeProperty(p),property);}
+ for(const [property,value] of [['display','none'],['opacity','0']])for(let repetition=0;repetition<2;repetition++){
+  const readFault=()=>action.evaluate((e,p)=>{
+   const parent=e.parentElement,style=getComputedStyle(parent);
+   return {applied:parent.style.getPropertyValue(p),computed:style.getPropertyValue(p),parent:parent.className,
+     transition:style.transitionProperty,animation:style.animationName,phase:document.body.dataset.phase};
+  },property);
+  const original=await action.evaluate((e,[p,v])=>{
+   const parent=e.parentElement,style=parent.style, prior=parent.getAttribute('style');
+   style.setProperty('transition','none','important');
+   style.setProperty('animation','none','important');
+   style.setProperty(p,v,'important');
+   return prior;
+  },[property,value]);
+  const label=[engine.name(),phase,'ancestor-'+property,'try-'+(repetition+1)].join('/');
+  try{
+   // Prove the injected condition really affects the live element before using it as evidence.
+   await page.waitForFunction(({selector,property,value})=>{
+    const parent=document.querySelector(selector)?.parentElement;
+    return parent&&getComputedStyle(parent).getPropertyValue(property)===value;
+   },{selector,property,value},{polling:20,timeout:3000});
+   const before=await readFault();
+   try{
+    assert.equal(before.computed,value,label+' fault active');
+    const reason=property==='display'?'not-visible':'zero-effective-opacity';
+    await requireShareVisibilityFault(()=>visibleShareAction(page,selector),selector,reason);
+    assert.equal((await readFault()).computed,value,label+' fault survives sample');
+   }catch(error){console.error('SHARE_FAULT_PROBE',JSON.stringify({label,before,after:await readFault()}));throw error;}
+  } finally {
+   await action.evaluate((e,prior)=>{if(prior===null)e.parentElement.removeAttribute('style');else e.parentElement.setAttribute('style',prior);},original);
+  }
+  await visibleShareAction(page,selector);
+ }
  await action.evaluate(e=>{const wrap=document.createElement('div');wrap.style.cssText='overflow:hidden;height:'+(e.getBoundingClientRect().height-8)+'px';e.before(wrap);wrap.append(e);});await assert.rejects(()=>visibleShareAction(page,selector));await action.evaluate(e=>e.parentElement.replaceWith(e));
  await action.evaluate(e=>{e.dataset.originalStyle=e.getAttribute('style')||'';e.style.cssText='position:fixed;top:-8px;left:20px;width:180px;z-index:9999;margin:0';});assert.equal(await action.evaluate(e=>e.getBoundingClientRect().top),-8,'fault control actually crosses viewport edge');await assert.rejects(()=>visibleShareAction(page,selector));await action.evaluate(e=>{e.setAttribute('style',e.dataset.originalStyle);delete e.dataset.originalStyle});await visibleShareAction(page,selector);
  for(const viewport of [{width:393,height:852},{width:852,height:393}]){await page.setViewportSize(viewport);await visibleShareAction(page,selector);const enlarged=await page.addStyleTag({content:selector+' {font-size:200%;line-height:1.5;overflow-wrap:anywhere;}'});await visibleShareAction(page,selector);await visibleShareAction(page,ranking);await enlarged.evaluate(e=>e.remove());}
