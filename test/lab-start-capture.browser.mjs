@@ -41,10 +41,19 @@ try {
    if(u.pathname==='/ironarabe/')return r.fulfill({contentType:'text/html',body:`<!doctype html><script src="/fixture-guest.js"></script><script type="module">
      const flags=new URLSearchParams(location.search);
      Date.now=()=>${at}+(flags.has('deny')?172800000:0)+(flags.has('later')?61000:0)+(flags.has('second')?259200000:0);
+     if(flags.has('offlineStore')){
+       Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+       const native=globalThis.indexedDB;
+       Object.defineProperty(globalThis,'indexedDB',{configurable:true,get(){
+         if(!window.allowLabBackup)throw new DOMException('fixture blocked db factory','SecurityError');
+         return native;
+       }});
+       Object.defineProperty(globalThis.crypto,'randomUUID',{value:()=> 'abd2f401-2fc0-4a01-9467-33aa68feed1c'});
+     }
      if(flags.has('deny') || flags.has('denyGuest')){
        const original=Storage.prototype.setItem;
        Storage.prototype.setItem=function(k,v){
-         if((flags.has('deny') && k.startsWith('chameleonjp-lab:play-start')) || (flags.has('denyGuest') && k.startsWith('ironarabe.guestPlay.v1.'))) throw new DOMException('denied','QuotaExceededError');
+         if((flags.has('deny') && !window.allowLabStorage && k.startsWith('chameleonjp-lab:play-start')) || (flags.has('denyGuest') && k.startsWith('ironarabe.guestPlay.v1.'))) throw new DOMException('denied','QuotaExceededError');
          return original.call(this,k,v);
        };
      }
@@ -186,4 +195,24 @@ try {
  assert.deepEqual(sent.filter(r=>r.p_play_id===inverseId),[{p_play_id:inverseId,p_game_slug:'ironarabe'}]);
  console.log('ironarabe inverse case: one matching UUID reached each mock receiver and original JST date retained before legacy handoff');
   console.log('Chromium: both existing anonymous paths recovered the same UUID; lost asset, denied localStorage, and retry were isolated.');
+
+ await acknowledged.close();
+ const volatile=await c.newPage();
+ await volatile.goto(root+'/ironarabe/?offlineStore&deny');
+ await volatile.waitForFunction(()=>window.startTheFixture);
+ const preloads=loads, presends=sent.length, preguest=guestSent.length;
+ const key='chameleonjp-lab:play-start:v1:abd2f401-2fc0-4a01-9467-33aa68feed1c';
+ await volatile.evaluate(async()=>{window.startTheFixture();await new Promise(requestAnimationFrame);});
+ // Change only storage. Stay offline and do not call the handoff.
+ await volatile.evaluate(()=>{window.allowLabStorage=true;Date.now=()=>0;});
+ await volatile.waitForFunction(key=>!!localStorage.getItem(key),key,{timeout:5000});
+ assert.deepEqual(await volatile.evaluate(key=>JSON.parse(localStorage.getItem(key)),key),
+  {id:key.split(':').at(-1),slug:'ironarabe',time:at+172800000});
+ await volatile.close();
+ const stillOffline=await c.newPage();
+ await stillOffline.goto(root+'/ironarabe/?offlineStore&later');
+ await stillOffline.waitForFunction(()=>window.startTheFixture);
+ assert.equal(await stillOffline.evaluate(key=>JSON.parse(localStorage.getItem(key))?.time,key),at+172800000);
+ assert.deepEqual([loads,sent.length,guestSent.length],[preloads,presends,preguest]);
+ await stillOffline.close();
 }finally{await client.close();}
