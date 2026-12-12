@@ -329,8 +329,21 @@ async function homeStartAcceptance(engine){
  }finally{await context.close();await browser.close();}
 }
 let visibilityDiagnosticSequence=0;
+class ShareVisibilityFault extends Error{
+ constructor(selector,reason){super(selector+' '+reason);this.selector=selector;this.reason=reason;}
+}
+async function requireShareVisibilityFault(check,selector,reason){
+ try{await check();}
+ catch(error){
+  if(error instanceof ShareVisibilityFault&&error.selector===selector&&error.reason===reason)return;
+  throw error;
+ }
+ assert.fail(selector+' did not report '+reason);
+}
 async function visibleShareAction(page,selector){
- const e=page.locator(selector);assert.equal(await e.isVisible(),true);await e.scrollIntoViewIfNeeded();
+ const e=page.locator(selector);
+ if(!await e.isVisible())throw new ShareVisibilityFault(selector,'not-visible');
+ await e.scrollIntoViewIfNeeded();
  const a=await e.evaluate(el=>{
   const r=el.getBoundingClientRect(),epsilon=1;let opacity=1,unclipped=true;const ancestors=[];
   for(let n=el;n;n=n.parentElement){
@@ -343,10 +356,12 @@ async function visibleShareAction(page,selector){
   return{rect:{x:r.x,y:r.y,w:r.width,h:r.height},ancestors,w:r.width,h:r.height,opacity,unclipped,viewport:r.left>=-epsilon&&r.top>=-epsilon&&r.right<=innerWidth+epsilon&&r.bottom<=innerHeight+epsilon,hit:hit===el||el.contains(hit),pointer:getComputedStyle(el).pointerEvents};
  });
  if(!a.unclipped||!a.viewport){console.error('VISIBILITY_DIAGNOSTIC',JSON.stringify({selector,metrics:a}));fs.mkdirSync(path.join(root,'test-artifacts'),{recursive:true});await page.screenshot({path:path.join(root,'test-artifacts',`visibility-failure-${page.context().browser().browserType().name()}-${await page.locator('body').getAttribute('data-phase')}-${++visibilityDiagnosticSequence}.png`),fullPage:true});}
- assert.ok(a.w>=44&&a.h>=44,selector+' target');assert.ok(a.opacity>0);assert.ok(a.viewport,selector+' full rect inside viewport');assert.ok(a.unclipped,selector+' full rect inside overflow ancestors');assert.notEqual(a.pointer,'none');assert.equal(a.hit,true);
+ assert.ok(a.w>=44&&a.h>=44,selector+' target');if(!(a.opacity>0))throw new ShareVisibilityFault(selector,'zero-effective-opacity');assert.ok(a.viewport,selector+' full rect inside viewport');assert.ok(a.unclipped,selector+' full rect inside overflow ancestors');assert.notEqual(a.pointer,'none');assert.equal(a.hit,true);
 }
 async function adversarialShareVisibility(page,phase,engine){
  const selector=phase==='home'?'#homeXShare':'#resultXShare',ranking=phase==='home'?'#homeLabLink':'#resultLabLink',action=page.locator(selector);
+ const probeError=Error('unrelated browser/scroll exception');
+ await assert.rejects(()=>requireShareVisibilityFault(async()=>{throw probeError;},selector,'zero-effective-opacity'),error=>error===probeError);
  // Synthetic environmental faults show the limit of a clean CI, not the user's cause.
  const style=await page.addStyleTag({content:selector+' {display:none !important;}'});
  assert.equal(await action.count(),1);await assert.rejects(()=>visibleShareAction(page,selector));await visibleShareAction(page,ranking);
@@ -374,7 +389,8 @@ async function adversarialShareVisibility(page,phase,engine){
    const before=await readFault();
    try{
     assert.equal(before.computed,value,label+' fault active');
-    await assert.rejects(()=>visibleShareAction(page,selector),undefined,label);
+    const reason=property==='display'?'not-visible':'zero-effective-opacity';
+    await requireShareVisibilityFault(()=>visibleShareAction(page,selector),selector,reason);
     assert.equal((await readFault()).computed,value,label+' fault survives sample');
    }catch(error){console.error('SHARE_FAULT_PROBE',JSON.stringify({label,before,after:await readFault()}));throw error;}
   } finally {
