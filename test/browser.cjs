@@ -351,19 +351,36 @@ async function adversarialShareVisibility(page,phase,engine){
  const style=await page.addStyleTag({content:selector+' {display:none !important;}'});
  assert.equal(await action.count(),1);await assert.rejects(()=>visibleShareAction(page,selector));await visibleShareAction(page,ranking);
  fs.mkdirSync(path.join(root,'test-artifacts'),{recursive:true});await page.screenshot({path:path.join(root,'test-artifacts',`${engine.name()}-${phase}-synthetic-action-hidden.png`),fullPage:true});await style.evaluate(e=>e.remove());await visibleShareAction(page,selector);
- for(const [property,value] of [['display','none'],['opacity','0']]){
+ for(const [property,value] of [['display','none'],['opacity','0']])for(let repetition=0;repetition<2;repetition++){
   const readFault=()=>action.evaluate((e,p)=>{
    const parent=e.parentElement,style=getComputedStyle(parent);
    return {applied:parent.style.getPropertyValue(p),computed:style.getPropertyValue(p),parent:parent.className,
      transition:style.transitionProperty,animation:style.animationName,phase:document.body.dataset.phase};
   },property);
-  await action.evaluate((e,[p,v])=>e.parentElement.style.setProperty(p,v),[property,value]);
+  const original=await action.evaluate((e,[p,v])=>{
+   const parent=e.parentElement,style=parent.style, prior=parent.getAttribute('style');
+   style.setProperty('transition','none','important');
+   style.setProperty('animation','none','important');
+   style.setProperty(p,v,'important');
+   return prior;
+  },[property,value]);
+  const label=[engine.name(),phase,'ancestor-'+property,'try-'+(repetition+1)].join('/');
   try{
+   // Prove the injected condition really affects the live element before using it as evidence.
+   await page.waitForFunction(({selector,property,value})=>{
+    const parent=document.querySelector(selector)?.parentElement;
+    return parent&&getComputedStyle(parent).getPropertyValue(property)===value;
+   },{selector,property,value},{polling:20,timeout:3000});
    const before=await readFault();
-   const label=[engine.name(),phase,'ancestor-'+property].join('/');
-   try{await assert.rejects(()=>visibleShareAction(page,selector),undefined,label);}
-   catch(error){console.error('SHARE_FAULT_PROBE',JSON.stringify({label,before,after:await readFault()}));throw error;}
-  } finally {await action.evaluate((e,p)=>e.parentElement.style.removeProperty(p),property);}
+   try{
+    assert.equal(before.computed,value,label+' fault active');
+    await assert.rejects(()=>visibleShareAction(page,selector),undefined,label);
+    assert.equal((await readFault()).computed,value,label+' fault survives sample');
+   }catch(error){console.error('SHARE_FAULT_PROBE',JSON.stringify({label,before,after:await readFault()}));throw error;}
+  } finally {
+   await action.evaluate((e,prior)=>{if(prior===null)e.parentElement.removeAttribute('style');else e.parentElement.setAttribute('style',prior);},original);
+  }
+  await visibleShareAction(page,selector);
  }
  await action.evaluate(e=>{const wrap=document.createElement('div');wrap.style.cssText='overflow:hidden;height:'+(e.getBoundingClientRect().height-8)+'px';e.before(wrap);wrap.append(e);});await assert.rejects(()=>visibleShareAction(page,selector));await action.evaluate(e=>e.parentElement.replaceWith(e));
  await action.evaluate(e=>{e.dataset.originalStyle=e.getAttribute('style')||'';e.style.cssText='position:fixed;top:-8px;left:20px;width:180px;z-index:9999;margin:0';});assert.equal(await action.evaluate(e=>e.getBoundingClientRect().top),-8,'fault control actually crosses viewport edge');await assert.rejects(()=>visibleShareAction(page,selector));await action.evaluate(e=>{e.setAttribute('style',e.dataset.originalStyle);delete e.dataset.originalStyle});await visibleShareAction(page,selector);
