@@ -620,6 +620,7 @@
   const labBackupDb = "ironarabe-pre-client-start-v1";
   const labIdValid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   let scanningLabBackup;
+  let labStorageTimer, labStorageDelay = 1000;
   const askLabBackup = request => new Promise((resolve,reject) => {
     request.onsuccess=()=>resolve(request.result);
     request.onerror=()=>reject(request.error);
@@ -673,6 +674,56 @@
       throw error;
     });
   }
+  function armLabStorageRetry() {
+    const retryable=[...waitForLabStarts.values()].some(row=>row.volatile && !row.persisting);
+    if (!retryable) {
+      if (labStorageTimer!==undefined) window.clearTimeout?.(labStorageTimer);
+      labStorageTimer=undefined;
+      if (![...waitForLabStarts.values()].some(row=>row.volatile)) labStorageDelay=1000;
+      return;
+    }
+    if (labStorageTimer!==undefined || typeof window.setTimeout!=="function") return;
+    labStorageTimer=window.setTimeout(()=>{
+      labStorageTimer=undefined;
+      labStorageDelay=Math.min(60_000,labStorageDelay*2);
+      // This timer only retries local durability, not the shared RPC.
+      persistVolatileLabStarts();
+    },labStorageDelay);
+  }
+  function persistVolatileLabStarts() {
+    for (const [id,row] of waitForLabStarts) {
+      if (!row.volatile || row.persisting) continue;
+      try {
+        const key=labStartPrefix+id;
+        const prior=localStorage.getItem(key);
+        if (prior!==null && prior!==row.raw) {
+          row.volatile=false;
+          row.backup=Promise.resolve("conflict");
+          continue;
+        }
+        if (prior===null) localStorage.setItem(key,row.raw);
+        if (localStorage.getItem(key)===row.raw) {
+          row.saved=true;
+          row.volatile=false;
+          continue;
+        }
+      } catch (_) {}
+      row.persisting=true;
+      row.backup=withLabBackup(true,"readwrite",async store=>{
+        const prior=await askLabBackup(store.get(id));
+        if (prior) return prior.raw===row.raw ? true : "conflict";
+        await askLabBackup(store.add({id,raw:row.raw},id));
+        return true;
+      }).catch(()=>false).then(result=>{
+        if (result===true || result==="conflict") row.volatile=false;
+        return result;
+      }).finally(()=>{
+        row.persisting=false;
+        armLabStorageRetry();
+      });
+    }
+    armLabStorageRetry();
+  }
   function flushCapturedLabStarts() {
     if (!waitForLabStarts.size || navigator.onLine === false || replayLabStarts) return replayLabStarts;
     replayLabStarts = Promise.resolve().then(async () => {
@@ -708,6 +759,7 @@
               if (current?.raw===row.raw) await askLabBackup(store.delete(id));
             });
             waitForLabStarts.delete(id);
+            armLabStorageRetry();
           }
         } catch (_) { /* Keep this receipt without blocking other starts. */ }
       }
@@ -723,25 +775,17 @@
         !Number.isSafeInteger(time) || time < 0) return;
     const row = {id, slug:"ironarabe", time};
     const key = labStartPrefix + id, raw = JSON.stringify(row);
-    let saved = false;
-    try {
-      if (localStorage.getItem(key) !== null) return;
-      localStorage.setItem(key, raw);
-      saved = localStorage.getItem(key) === raw;
-    } catch (_) { /* Durable module handoff can still work if localStorage is denied. */ }
-    const backup=saved?undefined:withLabBackup(true,"readwrite",async store=>{
-      const prior=await askLabBackup(store.get(id));
-      if (prior) return prior.raw===raw ? true : "conflict";
-      await askLabBackup(store.add({id,raw},id));
-      return true;
-    }).catch(()=>false);
-    waitForLabStarts.set(id, {time,saved,raw,backup});
+    try { if (localStorage.getItem(key) !== null) return; } catch (_) {}
+    if (waitForLabStarts.has(id)) return;
+    waitForLabStarts.set(id,{time,saved:false,raw,volatile:true,persisting:false});
+    persistVolatileLabStarts();
     void flushCapturedLabStarts();
     // A new start is also a retry opportunity for a previous backup scan.
     void restoreLabBackup().then(()=>flushCapturedLabStarts());
   }
   async function restorePendingPlayStarts() {
     if (!labOfficialOrigins.includes(location.origin)) return;
+    persistVolatileLabStarts();
     await restoreLabBackup();
     if (navigator.onLine === false) return;
     if (waitForLabStarts.size) return flushCapturedLabStarts();

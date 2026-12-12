@@ -11,9 +11,12 @@ const start=Date.parse('2026-12-09T14:59:59Z');
 const id='11111111-1111-4111-8111-111111111111';
 const same='chameleonjp-lab:play-start:v1:'+id;
 const tick=()=>new Promise(r=>setImmediate(r));
-function harness({storage,loadFixture,origin='https://chameleonjp-lab.github.io',online=true,playerName='',guestId='unchanged-guest'}){
+function harness({storage,loadFixture,origin='https://chameleonjp-lab.github.io',online=true,playerName='',guestId='unchanged-guest',timers=null}){
  const listen=new Map(),ctx={Date:{now:()=>start},location:{origin},navigator:{onLine:online},
-  window:{addEventListener:(k,f)=>listen.set(k,f)},document:{addEventListener(){},visibilityState:'visible'},
+  window:{
+   addEventListener:(k,f)=>listen.set(k,f),
+   ...(timers&&{setTimeout(fn,ms){const id=Symbol();timers.set(id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id)}),
+  },document:{addEventListener(){},visibilityState:'visible'},
   crypto:{randomUUID:()=>id},localStorage:storage,loadFixture,performance:{now:()=>10},renderBoard(){},
   setPhase(){},sound:{},tick(){},requestAnimationFrame:f=>{if(f!==ctx.tick)f();return 1;},
   state:{playId:7,playerName},el:{retireBtn:{}},guestCounter:{record:()=>{ctx.guestCalls++;return guestId;}},
@@ -120,4 +123,25 @@ test('a named game still uses the existing common receipt path only',async()=>{
  h.ctx.begin(7); await tick();
  assert.equal(h.ctx.guestCalls,0);
  assert.deepEqual(seen,[['ironarabe',id]]);
+});
+
+test('offline recovery keeps the original day and refuses to alter a same-ID row from another game',async()=>{
+ for(const other of [false,true]){
+  const disk=memory(), timers=new Map(), originalSet=disk.setItem;
+  disk.setItem=()=>{throw Error('storage temporarily denied');};
+  const h=harness({storage:disk,online:false,timers,loadFixture:async()=>assert.fail('must remain offline')});
+  h.ctx.begin(7);
+  await tick();
+  assert.equal(disk.getItem(same),null);
+  assert.equal(timers.size,1);
+  disk.setItem=originalSet;
+  const existing=JSON.stringify({id,slug:'iroate',time:start+60_000});
+  if(other)disk.setItem(same,existing);
+  h.ctx.Date.now=()=>start+30_000;
+  const [[handle,timer]]=[...timers];
+  assert.equal(timer.ms,1000);
+  timers.delete(handle);timer.fn();
+  assert.equal(disk.getItem(same),other?existing:JSON.stringify({id,slug:'ironarabe',time:start}));
+  assert.equal(timers.size,0);
+ }
 });
