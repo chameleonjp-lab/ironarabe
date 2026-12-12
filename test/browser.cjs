@@ -351,7 +351,20 @@ async function adversarialShareVisibility(page,phase,engine){
  const style=await page.addStyleTag({content:selector+' {display:none !important;}'});
  assert.equal(await action.count(),1);await assert.rejects(()=>visibleShareAction(page,selector));await visibleShareAction(page,ranking);
  fs.mkdirSync(path.join(root,'test-artifacts'),{recursive:true});await page.screenshot({path:path.join(root,'test-artifacts',`${engine.name()}-${phase}-synthetic-action-hidden.png`),fullPage:true});await style.evaluate(e=>e.remove());await visibleShareAction(page,selector);
- for(const [property,value]of [['display','none'],['opacity','0']]){await action.evaluate((e,[p,v])=>e.parentElement.style.setProperty(p,v),[property,value]);await assert.rejects(()=>visibleShareAction(page,selector));await action.evaluate((e,p)=>e.parentElement.style.removeProperty(p),property);}
+ for(const [property,value] of [['display','none'],['opacity','0']]){
+  const readFault=()=>action.evaluate((e,p)=>{
+   const parent=e.parentElement,style=getComputedStyle(parent);
+   return {applied:parent.style.getPropertyValue(p),computed:style.getPropertyValue(p),parent:parent.className,
+     transition:style.transitionProperty,animation:style.animationName,phase:document.body.dataset.phase};
+  },property);
+  await action.evaluate((e,[p,v])=>e.parentElement.style.setProperty(p,v),[property,value]);
+  try{
+   const before=await readFault();
+   const label=[engine.name(),phase,'ancestor-'+property].join('/');
+   try{await assert.rejects(()=>visibleShareAction(page,selector),undefined,label);}
+   catch(error){console.error('SHARE_FAULT_PROBE',JSON.stringify({label,before,after:await readFault()}));throw error;}
+  } finally {await action.evaluate((e,p)=>e.parentElement.style.removeProperty(p),property);}
+ }
  await action.evaluate(e=>{const wrap=document.createElement('div');wrap.style.cssText='overflow:hidden;height:'+(e.getBoundingClientRect().height-8)+'px';e.before(wrap);wrap.append(e);});await assert.rejects(()=>visibleShareAction(page,selector));await action.evaluate(e=>e.parentElement.replaceWith(e));
  await action.evaluate(e=>{e.dataset.originalStyle=e.getAttribute('style')||'';e.style.cssText='position:fixed;top:-8px;left:20px;width:180px;z-index:9999;margin:0';});assert.equal(await action.evaluate(e=>e.getBoundingClientRect().top),-8,'fault control actually crosses viewport edge');await assert.rejects(()=>visibleShareAction(page,selector));await action.evaluate(e=>{e.setAttribute('style',e.dataset.originalStyle);delete e.dataset.originalStyle});await visibleShareAction(page,selector);
  for(const viewport of [{width:393,height:852},{width:852,height:393}]){await page.setViewportSize(viewport);await visibleShareAction(page,selector);const enlarged=await page.addStyleTag({content:selector+' {font-size:200%;line-height:1.5;overflow-wrap:anywhere;}'});await visibleShareAction(page,selector);await visibleShareAction(page,ranking);await enlarged.evaluate(e=>e.remove());}
