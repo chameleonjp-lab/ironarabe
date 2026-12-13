@@ -95,3 +95,25 @@ test('a tab can read only its matching accepted receipt without retrying the sco
   assert.equal(restored.get(ID).state,'submitted');
   assert.deepEqual(restored.list(),[]);
 });
+
+test('a different same-name first or best cannot confirm this result, even across tabs',async()=>{
+  for (const swapped of [
+    receipt(10)[0],
+    {...receipt(10)[0],is_first_play:false,result_play_count:2,was_duplicate:true},
+    {...receipt(20)[0],result_first_score:30}
+  ]) {
+    const disk=storage(),requests=[];
+    const q=createScoreQueue({gameSlug:'ironarabe',storage:disk,uuid:()=>ID,send:async p=>{requests.push(p);return [swapped]}});
+    q.enqueue(q.capture('Alice','v1'),20);
+    await q.drain();
+    assert.equal(q.get(ID).state,'pending');
+    const next=createScoreQueue({gameSlug:'ironarabe',storage:disk,send:async p=>{
+      requests.push(p);
+      return [{...receipt(10)[0],is_first_play:false,is_new_best:false,result_play_count:2}];
+    }});
+    await next.drain();
+    assert.equal(next.get(ID).state,'submitted');
+    assert.equal(requests.length,2);
+    assert.deepEqual(requests[0],requests[1]);
+  }
+});

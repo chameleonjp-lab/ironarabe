@@ -22,6 +22,11 @@
           !int4(receipt.result_best_score) || !int4(receipt.result_play_count) || receipt.result_play_count < 1 ||
           !['was_duplicate','is_first_play','is_new_best'].every(key => typeof receipt[key] === 'boolean')) return false;
       const best = receipt.result_best_score;
+      // Only a matching new best or first score can describe this run.
+      // Keep historical signed records on their existing compatibility path.
+      if (best >= 0 && receipt.result_first_score >= 0 &&
+          ((receipt.is_new_best && best !== payload.p_score) ||
+           (receipt.is_first_play && receipt.result_first_score !== payload.p_score))) return false;
       return scoreOrder === 'asc'
         ? best <= payload.p_score && best <= receipt.result_first_score
         : best >= payload.p_score && best >= receipt.result_first_score;
