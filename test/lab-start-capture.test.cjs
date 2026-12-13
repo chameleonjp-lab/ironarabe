@@ -145,3 +145,45 @@ test('offline recovery keeps the original day and refuses to alter a same-ID row
   assert.equal(timers.size,0);
  }
 });
+
+test('new named rounds share only the current score UUID and never re-key old receipts',async()=>{
+ const disk=memory(),seen=[],name='Fixture',version='ironarabe-web-1.4.1-stagepack001-v2-ocean-r0';
+ const oldId='22222222-2222-4222-8222-222222222222';
+ const first='33333333-3333-4333-8333-333333333333',second='44444444-4444-4444-8444-444444444444';
+ const ids=[first,second], sent=[];
+ const {createScoreQueue}=require('../js/score-queue.js');
+ const queue=createScoreQueue({gameSlug:'ironarabe',storage:disk,uuid:()=>ids.shift(),
+   send:async p=>{sent.push(p);throw Error('offline');}});
+ const h=harness({storage:disk,playerName:name,loadFixture:async()=>supported((slug,row)=>{
+   seen.push([slug,row.id,row.startedAt,row.legacyOwned]);return true;
+ })});
+ const old=JSON.stringify({id:oldId,slug:'ironarabe',time:start-86400000});
+ disk.setItem('chameleonjp-lab:play-start:v1:'+oldId,old);
+ h.ctx.currentClientVersion=()=>version;
+ h.ctx.state.scorePlay=queue.capture(name,version);
+ h.ctx.begin(6);await tick();
+ assert.equal(disk.rows.size,1,'an obsolete countdown must not record a start');
+ h.ctx.begin(7);await tick();
+ queue.enqueue(h.ctx.state.scorePlay,2000);await queue.drain();
+ assert.equal(sent[0].p_submission_id,first);
+ assert.equal(sent[0].p_client_version,version);
+ assert.equal(queue.get(first).state,'pending');
+ h.ctx.state.playId=8;h.ctx.state.scorePlay=queue.capture(name,version);
+ h.ctx.Date.now=()=>start+2000;
+ h.ctx.begin(8);await tick();
+ assert.deepEqual(seen,[['ironarabe',first,start,true],['ironarabe',second,start+2000,true]]);
+ assert.equal(h.ctx.guestCalls,0);
+ assert.equal(disk.getItem(same),null);
+ assert.equal(disk.getItem('chameleonjp-lab:play-start:v1:'+oldId),old);
+ assert.deepEqual(queue.get(first).payload,sent[0]);
+});
+
+test('a mismatched score capture cannot bind a different player or stage',async()=>{
+ for(const [name,clientVersion] of [['other',1],['Fixture',2]]){
+  const disk=memory(),h=harness({storage:disk,playerName:'Fixture',online:false});
+  h.ctx.state.scorePlay={id:'22222222-2222-4222-8222-222222222222',name,clientVersion};
+  h.ctx.begin(7);await tick();
+  assert.deepEqual(JSON.parse(disk.getItem(same)),{id,slug:'ironarabe',time:start});
+  assert.equal(disk.rows.size,1);
+ }
+});
