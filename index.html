@@ -115,9 +115,7 @@
   .btn-row .btn { margin-top:10px; }
   .home-actions { display:grid; gap:8px; margin:2px 0 12px; }
   .home-actions .btn { margin-top:0; padding:13px 14px; }
-  .home-start-panel { display:grid; gap:8px; }
   .home-name { min-width:0; margin-bottom:0; }
-  .name-hint { color:var(--muted); font-size:12px; line-height:1.6; margin:7px 0 0; overflow-wrap:anywhere; }
   .home-share-btn { margin-top:0; padding:13px 14px; }
   .btn.x-share { display:block; background:#000; color:#fff; border:1px solid #444; text-align:center; text-decoration:none; }
   .stage-note { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:6px 9px; margin:-6px 0 12px; color:var(--muted); font-size:12px; }
@@ -315,7 +313,6 @@
     #screen-home .logo { margin-top:6px; }
     #screen-home .logo-chips { margin-bottom:8px; }
     #screen-home .lead { max-width:660px; margin-bottom:12px; }
-    .home-start-panel { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; align-items:start; }
   }
   @media (prefers-reduced-motion:reduce) {
     *, *::before, *::after {
@@ -358,7 +355,7 @@
 <div class="app">
   <section id="screen-home" class="screen active">
     <div class="preferences">
-      <label class="language-picker"><span data-i18n="言語">言語</span><select id="languageSelect" aria-label="言語" data-i18n-attrs="aria-label"></select></label>
+      <label class="language-picker"><span>🌏language</span><select id="languageSelect" aria-label="言語" data-i18n-attrs="aria-label"></select></label>
       <label class="volume-control"><span data-i18n="音量">音量</span><input id="homeVolume" type="range" min="0" max="100" value="100" aria-label="音量" data-i18n-attrs="aria-label"></label>
       <button class="sound-toggle" id="homeSoundBtn" type="button" aria-pressed="true">効果音：ON</button>
     </div>
@@ -366,17 +363,13 @@
     <div class="logo-chips" id="logoChips"></div>
     <p class="lead" data-i18n="色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。">色の流れを見ながら、7×9のタイルを正しい場所へ並べ直すタイムアタックです。</p>
     <div class="stage-note"><span class="stage-dots" id="stagePackDots" aria-hidden="true"></span><strong id="stageCountLabel" data-i18n="全{0}ステージ">全40ステージ</strong><span data-i18n="毎回ランダム">毎回ランダム</span></div>
-    <div class="home-start-panel">
+    <div class="home-actions">
+      <button class="btn" id="startBtn" data-i18n="ゲームを始める">ゲームを始める</button>
       <div class="field home-name">
-        <label for="playerNameInput" data-i18n="プレイヤー名（任意）">プレイヤー名（任意）</label>
-        <input type="text" id="playerNameInput" autocomplete="nickname" enterkeyhint="go" aria-describedby="nameHint nameError" placeholder="なまえを入力" data-i18n-attrs="placeholder">
-        <p class="name-hint" id="nameHint" data-i18n="ランキングに登録する場合だけ名前を入力してください。名前なしでもプレイ回数を記録します。">ランキングに登録する場合だけ名前を入力してください。名前なしでもプレイ回数を記録します。</p>
+        <input type="text" id="playerNameInput" autocomplete="nickname" enterkeyhint="go" aria-label="プレイヤー名（任意）" aria-describedby="nameError" placeholder="名前を入力(任意)" data-i18n-attrs="placeholder aria-label">
         <p class="error" id="nameError" aria-live="polite"></p>
       </div>
-      <div class="home-actions">
-        <button class="btn" id="startBtn" data-i18n="ゲームを始める">ゲームを始める</button>
-        <button class="btn secondary" id="howToBtn" aria-expanded="false" aria-controls="howToPanel" data-i18n="遊び方">遊び方</button>
-      </div>
+      <button class="btn secondary" id="howToBtn" aria-expanded="false" aria-controls="howToPanel" data-i18n="遊び方">遊び方</button>
     </div>
     <div class="card" id="howToPanel" hidden>
       <h3 data-i18n="遊び方">遊び方</h3>
