@@ -278,7 +278,9 @@ textarea{width:100%;min-height:72px;border-radius:10px;background:var(--panel2);
       state.rafId = null;
       return;
     }
-    $("time").textContent = ((performance.now() - state.startAt) / 1000).toFixed(2);
+    const time = $("time");
+    const nextTime = ((performance.now() - state.startAt) / 1000).toFixed(2);
+    if (time.textContent !== nextTime) time.textContent = nextTime;
     state.rafId = requestAnimationFrame(() => tick(sessionToken, candidateId));
   }
 
